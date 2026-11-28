@@ -41,6 +41,12 @@ passes `$` to an imported function does not load. So the hooks can't be split
 by surface; the drawings can: a view takes the elements (`$.ui.resolve(e)`),
 plain data, and callbacks that `register.tsx` builds (#49).
 
+**`site/` is synaptik.app**, not part of the plugin: a home page and `/privacy`
+in plain HTML and CSS under `site/public/`, with no build step, no scripts and
+nothing loaded from other sites (#254). Workers Builds deploys it from `main`
+via `site/wrangler.jsonc`; `site/README.md` says how. Its privacy page states
+what the mod sends: keep it in step with `PRIVACY.md` when that changes (#257).
+
 ## Rules
 
 **`src/` never mentions a host type.** Its functions take and return plain data —

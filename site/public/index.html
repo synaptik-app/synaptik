@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synaptik — review Claude's reply in place</title>
+  <meta name="description" content="Synaptik is an open-source terminal mod for Claude Code: review the agent's reply block by block, and send your review as one prompt.">
+  <link rel="canonical" href="https://synaptik.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://synaptik.app/">
+  <meta property="og:title" content="Synaptik — review Claude's reply in place">
+  <meta property="og:description" content="An open-source terminal mod for Claude Code: accept, reject or comment on each block of the reply, and send your review as one prompt.">
+  <meta property="og:image" content="https://synaptik.app/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon-180.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Synaptik home">
+        <picture>
+          <source srcset="/mark-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="/mark-light.svg" alt="" width="36" height="36">
+        </picture>
+        <span class="wordmark">synaptik<span>_</span></span>
+      </a>
+      <nav aria-label="Site">
+        <a href="https://github.com/synaptik-app/synaptik">GitHub</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
+    </header>
+
+    <main>
+      <h1>Review Claude's reply in place, and send your review as one prompt.</h1>
+
+      <p class="lead">An open-source terminal mod for Claude Code.</p>
+
+      <figure class="demo">
+        <video src="/media/demo.mp4" poster="/media/demo-poster.jpg" width="900" height="660" autoplay muted loop playsinline controls aria-label="Synaptik: reviewing a reply in place, then sending the review as one prompt"></video>
+        <figcaption>
+          <span><kbd>↓</kbd> move</span>
+          <span><kbd>c</kbd> comment</span>
+          <span><kbd>a</kbd> accept</span>
+          <span><kbd>q</kbd> done</span>
+          <span><kbd>Tab</kbd> take</span>
+          <span><kbd>⏎</kbd> send</span>
+        </figcaption>
+      </figure>
+
+      <p>Your review appears in the prompt box as a dim suggestion: <kbd>Tab</kbd>
+      takes it, <kbd>⏎</kbd> sends it. Nothing reaches the agent until you send,
+      and what it receives is an ordinary prompt you saw first.</p>
+
+      <h2>Install</h2>
+      <pre><code>claude plugin marketplace add synaptik-app/synaptik
+claude plugin install synaptik@synaptik-app</code></pre>
+      <p class="note">Needs a recent Claude Code, in a terminal. The
+      <a href="https://github.com/synaptik-app/synaptik#readme">README</a> has the
+      minimum version, every key, and how to turn Synaptik off or remove it.</p>
+
+      <h2>What it does</h2>
+      <p>Go through the agent's last reply block by block — a paragraph, a step
+      in its plan, an item in a list. Each mark sits in the reply's margin, as it
+      does in your terminal.</p>
+      <ul class="marks">
+        <li><span class="glyph glyph-mark" aria-hidden="true">✓︎</span>
+        <span><strong>Mark blocks:</strong> accept, reject or comment on each
+        block, and send them as one prompt.</span></li>
+        <li><span class="glyph glyph-thread" aria-hidden="true">❝︎</span>
+        <span><strong>Threads:</strong> discuss a block on the side, to settle an
+        open question or have the thread's own agent check or do the work. Only the
+        outcome goes out with your review, so the main agent can carry on.</span></li>
+        <li><span class="glyph glyph-lines" aria-hidden="true">✸︎</span>
+        <span><strong>Code lines and table rows:</strong> step into a code block
+        or table, and mark or discuss it line by line or row by row.</span></li>
+      </ul>
+
+      <h2>Why</h2>
+      <table class="why">
+        <thead>
+          <tr><th scope="col">Without Synaptik</th><th scope="col">With Synaptik</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td data-label="Without">You quote "in step 3 you said…" to point at a part of the reply.</td>
+            <td data-label="With">You mark the block itself, in place.</td>
+          </tr>
+          <tr>
+            <td data-label="Without">Each correction becomes its own follow-up prompt.</td>
+            <td data-label="With">Your whole review goes out as one prompt.</td>
+          </tr>
+          <tr>
+            <td data-label="Without">You retype what you accept and what you don't.</td>
+            <td data-label="With">Accept, reject or comment per block. Synaptik writes it up as plain text you see before sending.</td>
+          </tr>
+          <tr>
+            <td data-label="Without">To discuss one part, you ask in the main chat, and the back-and-forth fills its context.</td>
+            <td data-label="With">Open a thread on that block and follow up on the side. Only its outcome reaches the main chat, and only if you include it.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Who makes it</h2>
+      <p>Synaptik is made by Mustafa Gundogan, as an independent open-source
+      project under the Apache 2.0 license. Questions and feedback are welcome at
+      <a href="mailto:hello@synaptik.app">hello@synaptik.app</a>, or as an
+      <a href="https://github.com/synaptik-app/synaptik/issues/new/choose">issue
+      on GitHub</a>.</p>
+    </main>
+
+    <footer class="site-footer">
+      <p class="footer-links"><a href="https://github.com/synaptik-app/synaptik">GitHub</a>
+      <a href="/privacy">Privacy</a>
+      <a href="mailto:hello@synaptik.app">hello@synaptik.app</a></p>
+      <p>Synaptik is an independent open-source project, not affiliated with or
+      endorsed by Anthropic. Claude and Claude Code are trademarks of
+      Anthropic.</p>
+    </footer>
+  </div>
+</body>
+</html>

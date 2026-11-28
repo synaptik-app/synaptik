@@ -1,0 +1,13 @@
+// synaptik.app: a static site served from Workers static assets, with no
+// Worker script and no build step (#254). Workers Builds deploys it from this
+// repository with `site` as its root directory.
+{
+  "name": "synaptik-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    // /privacy serves privacy.html
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

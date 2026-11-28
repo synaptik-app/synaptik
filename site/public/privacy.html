@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy — what Synaptik collects and sends</title>
+  <meta name="description" content="What Synaptik collects, sends and keeps: no server, no analytics, no telemetry.">
+  <link rel="canonical" href="https://synaptik.app/privacy">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://synaptik.app/privacy">
+  <meta property="og:title" content="Privacy — what Synaptik collects and sends">
+  <meta property="og:description" content="What Synaptik collects, sends and keeps: no server, no analytics, no telemetry.">
+  <meta property="og:image" content="https://synaptik.app/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon-180.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Synaptik home">
+        <picture>
+          <source srcset="/mark-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="/mark-light.svg" alt="" width="36" height="36">
+        </picture>
+        <span class="wordmark">synaptik<span>_</span></span>
+      </a>
+      <nav aria-label="Site">
+        <a href="https://github.com/synaptik-app/synaptik">GitHub</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
+      </nav>
+    </header>
+
+    <main>
+      <h1>Privacy</h1>
+
+      <p>Synaptik is a mod for Claude Code. It runs on your machine, inside your
+      Claude Code session.</p>
+
+      <h2>What Synaptik collects</h2>
+      <p>Nothing. Synaptik has no server, no analytics and no telemetry. Its
+      author receives no data from it.</p>
+
+      <h2>What it sends</h2>
+      <p>Everything Synaptik sends goes through Claude Code, to the same model and
+      account as your session, and only when you discuss a block:</p>
+      <ul>
+        <li><strong>A thread's questions:</strong> Synaptik asks Claude your
+        question, and later for the thread's summary. Each request carries the
+        session's transcript.</li>
+        <li><strong>A thread's agent:</strong> a thread can start an agent to act on
+        what you decided. It is given the block, the thread and its summary, and
+        later what you write to it in the thread. Like any agent in Claude Code, it
+        works under your session's permission mode. It starts at once only in auto
+        mode; otherwise Synaptik asks you first.</li>
+      </ul>
+      <p><a href="https://www.anthropic.com/legal/privacy">Anthropic's privacy
+      policy</a> covers these requests, as it covers the rest of your session.</p>
+      <p>Your review reaches the agent only when you send it yourself, as an
+      ordinary prompt.</p>
+
+      <h2>What it keeps</h2>
+      <p>Your marks, comments and threads stay in Claude Code's memory for the
+      session. Synaptik never saves them to a file, and nothing is written into the
+      conversation. Other mods running in the same session can read them, as they
+      can read any mod's session values.</p>
+
+      <h2>This website</h2>
+      <p>synaptik.app sets no cookies, runs no scripts and loads nothing from other
+      sites. It is hosted on Cloudflare, which handles each request as described in
+      <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy
+      policy</a>.</p>
+
+      <h2>Contact</h2>
+      <p><a href="mailto:hello@synaptik.app">hello@synaptik.app</a>. For security
+      issues, see
+      <a href="https://github.com/synaptik-app/synaptik/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+    </main>
+
+    <footer class="site-footer">
+      <p class="footer-links"><a href="/">Home</a>
+      <a href="https://github.com/synaptik-app/synaptik">GitHub</a>
+      <a href="mailto:hello@synaptik.app">hello@synaptik.app</a></p>
+      <p>Synaptik is an independent open-source project, not affiliated with or
+      endorsed by Anthropic. Claude and Claude Code are trademarks of
+      Anthropic.</p>
+    </footer>
+  </div>
+</body>
+</html>
