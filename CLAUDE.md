@@ -30,9 +30,11 @@ open.
 hosts/claude-code/
 ├── hooks/register.tsx   every hook, and the only file that touches $.
 ├── hooks/views/         the drawings: elements, plain data, callbacks — no $
+├── hooks/client/        a block's own Client surface (D41): props in, post out — no $
 ├── hooks/ui.ts          constants the hooks and views share — no $
 ├── types/index.d.ts     the $.state contract
-└── src/                 pure logic: blocks, compile, keys, layout, tally…
+├── src/                 pure logic: blocks, compile, keys, layout, tally…
+└── tests/               UI tests on the test kit's $; fixtures.generated.ts comes from testbench/
 ```
 
 **`$` stays in `register.tsx`.** Claude Code's mod loader follows `$` only into
@@ -53,8 +55,9 @@ what the mod sends: keep it in step with `PRIVACY.md` when that changes (#257).
 strings, arrays, the `Tray` map. No `$`, no event objects, no element trees in
 any signature. `register.tsx` depends on `src/`; never the reverse.
 
-*The test:* `claude plugin test` runs everything in `src/` with no session. **If a
-test needs a mock `$`, the separation has leaked.**
+*The test:* `claude plugin test` runs `src/` and `tests/` with no session. `tests/`
+drives the mod through the test kit's `$` on purpose; **if a test in `src/` needs a
+mock `$`, the separation has leaked.**
 
 **Never interfere with the prompt/response flow.** Nothing reaches the agent that
 the person did not see and choose; the mod never writes the prompt box behind
@@ -89,6 +92,7 @@ claude plugin validate ./hosts/claude-code  # list hooks and API calls, without 
 claude plugin validate --strict ./hosts/claude-code  # and fail on a type error
 claude plugin test ./hosts/claude-code      # run *.test.ts, no session needed
 node scripts/fixtures.mjs                   # after editing testbench/fixtures: regenerate the tests' copy
+node scripts/fixtures.mjs --check           # what CI runs: fails if the generated copy is stale
 npx -y -p typescript@7.0.2 tsc --noEmit -p hosts/claude-code  # types, from a session's
 ```
 
@@ -110,8 +114,12 @@ The authoritative spec for the mods API is the types Claude Code writes for the
 installed version:
 
 ```
-.claude-plugin/types/claude-code/index.d.ts
+hosts/claude-code/.claude-plugin/types/claude-code/index.d.ts
 ```
+
+Synaptik supports and tests one Claude Code version, **2.1.328**, pinned in CI (D36).
+Bumping it is a deliberate change: the CI matrix, the README and
+`docs/spec/08-claude-code-api.md`.
 
 **Trust that over the published docs or over anything in these files** — the API
 is young and the docs lag. Published reference:
