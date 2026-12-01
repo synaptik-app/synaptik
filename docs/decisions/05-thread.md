@@ -77,7 +77,9 @@ queue, and a thread costs about its own text (spec 08, Q6).
 **Considered:** `q` or a close button to leave a thread (the field types `q`, and a
 close from the plugin hands the keyboard to the prompt just the same, so Esc does
 it all); a thread inline under its block (above); one pane switching between
-threads (tabs come free when docked).
+threads (tabs come free when docked); an editor for the summary in the pane, or
+carrying a summary into a comment: the summary is edited in the prompt box, or
+rewritten by asking the thread.
 
 **Revisions**
 - **2026-11-04** — the summary and the switch's default come with each answer
@@ -105,6 +107,7 @@ threads (tabs come free when docked).
   waits, and the queue goes out together once it lands (#245): sent at once, a
   second fork answered without the first answer, and the last to land wrote
   the summary alone.
+- **2026-12-02** — an editor for the summary in the pane considered and left out.
 
 ---
 
@@ -427,6 +430,58 @@ thread's summary, under `Subagent:` (D51).
 - **2026-10-24** — merge back as a commit, into the parent's tray.
 - **2026-11-21** — under D51, the thread's summary carries what its agent did.
 - **2026-11-23** — dead, with E1.
+
+---
+
+### E18 — A thread opens with the person's likely first message
+**Status:** proposed · added 2026-12-01
+
+**When a thread opens, its fork writes the message the person is most likely to
+send first,** and the pane's field shows it dim. Tab takes it into the field and
+⏎ sends it, as the person's own message. Typing first drops it. An empty
+suggestion shows nothing, and the field keeps its placeholder. A thread that
+already has messages gets no suggestion.
+
+**Why:** the first message is often the obvious one: "run this", "why not
+Redis?", "is this safe on prod?". The cost is typing it. The suggestion predicts
+the person's message rather than prescribing an action, so it can be anything: a
+question, a doubt, or a request to do what the block proposes. The model picks
+it, and the person sees it and chooses whether to send it. Nothing is sent
+unless they take it and press ⏎ (P1), and the mod doesn't decide what to ask
+(P2). A request to run what the block proposes goes to the thread's agent like
+any other message, and its report comes back in the summary. That is the better
+UX E7's Run verb was after.
+
+**The fork's instructions:**
+
+> The person just opened a side thread on this block of your last reply and
+> hasn't typed yet. Write the message they're most likely to send first, as they
+> would write it: one line, in their voice, addressed to you. It can be a
+> question, a doubt, or a request to do what the block proposes. Don't answer
+> it, explain it, or quote the block. If no one message stands out, write
+> nothing.
+
+It returns the message in `<suggestion>` tags, and anything outside them is
+dropped. It is one more fork per thread opened. That fork reads the main
+conversation from the cache, as a thread does (D14), so it costs about the block
+and one line.
+
+**Open questions** (⚠️ unverified against the API):
+- **Dim text: yes.** `Input`'s `placeholder` is drawn dim in an empty field, so
+  the suggestion can stand in for `ask about this block`, and typing drops it.
+- **Tab to take: not built in.** `Input` has no key handler. In a `Pane`, Tab
+  moves the focus ring, and `ui.focus` fires first. A `ui.focus` hook could keep
+  the ring on the empty field and put the suggestion in it as its `value`, the
+  way a queued message is put back (a new `inputSeq`). But `ui.focus` doesn't
+  say which key moved the ring, so Down, or a click off the empty field, would
+  take it too. And Tab no longer reaches the switch from an empty field until
+  the suggestion is taken or typed over.
+- **Arrival:** the suggestion lands a second or two after the pane opens. If the
+  person has typed by then, it is dropped.
+
+**Considered:** a menu of set actions on the thread (`run it`, `explain`):
+another set of buttons, and it prescribes the action instead of predicting the
+message.
 
 ---
 
