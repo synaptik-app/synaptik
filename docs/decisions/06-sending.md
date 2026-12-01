@@ -40,6 +40,9 @@ the box holding the whole text, so a clear brought a long suggestion back.
 **Open:** what the band says once the taken suggestion is edited; whether to veto
 Claude Code's own suggestions while feedback is staged.
 
+**Considered:** exporting the review for a PR comment or notes (`/synaptik copy`):
+taking the suggestion and opening it in an editor with `ctrl+g` already does it.
+
 **Revisions**
 - **2026-10-24** — `s` (send from the navigator, `$.prompt.submit`) removed: the
   suggestion does the job, and the mod never submits.
@@ -51,6 +54,7 @@ Claude Code's own suggestions while feedback is staged.
   directory (#178).
 - **2026-11-08** — shortened again, and always, with `prompt.change` back: the
   directory refused Synaptik for another reason (#93, #178).
+- **2026-12-02** — exporting the review considered and left out.
 
 ---
 

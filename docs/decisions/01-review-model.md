@@ -82,6 +82,11 @@ a round trip, since the agent re-emits it before running it.
 
 **No Explain verb.** Asking for an explanation is what a thread is for.
 
+**Considered:** accept the rest, one action that accepts every unmarked block:
+leaving a block unmarked already works, and each action added crowds the menu.
+Replace with…, a comment that opens holding the block's text to edit: a comment
+saying "change x to y" does the same in fewer keys.
+
 **Revisions**
 - **by 2026-10-14** — Run cut; Explain collapsed into Thread, as `?`, a thread
   pre-seeded with "explain this".
@@ -94,6 +99,7 @@ a round trip, since the agent re-emits it before running it.
   columns.
 - **2026-11-24** — one thing in the review per part, the last action winning
   (#238). Before: one mark and one thread per block, both sent.
+- **2026-12-02** — accept the rest and Replace with… considered and left out.
 
 ---
 
@@ -386,17 +392,6 @@ can be redrawn (#153).
 
 ## Extensions
 
-### E7 — Mod-driven Run verb (cut from D2)
-**Status:** proposed · added by 2026-10-14
-
-Execute a proposed command from the response directly, with edits.
-**Requires:** `$.process.run`, output capture, and **feeding results back** —
-running without feedback silently desyncs the agent's picture of the world.
-**Weak case now:** a comment, or a thread's summary (D45), hands the command to
-the main agent, at the cost of one round trip.
-
----
-
 ### E9 — Nudge Claude toward `AskUserQuestion` (was D25)
 **Status:** proposed · added by 2026-10-14
 
@@ -438,6 +433,24 @@ sits in tension with P1.
 ---
 
 ## Superseded
+
+### E7 — Mod-driven Run verb (cut from D2)
+**Status:** superseded → D51 · added by 2026-10-14
+
+Run a command proposed in the reply directly, with edits. It needed
+`$.process.run`, output capture and a way to feed the result back, because
+running without feedback would silently desync the agent's picture of the world.
+
+**Replaced by D51:** discussing the block and asking the thread to run the
+command hands it to the thread's agent, which runs it with tools, and its report
+comes back in the thread's summary. The result reaches the main conversation
+when the person includes the thread.
+
+**Revisions**
+- **2026-12-02** — superseded by D51: a thread's agent runs it and feeds the
+  result back.
+
+---
 
 ### E12 — `AskUserQuestion` interception (was D9, D11, D12, D13)
 **Status:** superseded → D50 · added by 2026-10-14

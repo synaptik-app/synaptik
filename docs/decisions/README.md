@@ -115,7 +115,7 @@ What holds today, and why — rewritten when it changes, never appended to.
 | E4 | Summary-based merge between sessions (was D18) | [thread](05-thread.md#e4--summary-based-merge-between-sessions-was-d18) | dead |
 | E5 | Edit and resend a denied command | [rendering](02-rendering.md#e5--edit-and-resend-a-denied-command) | dead |
 | E6 | Auto-classify thread outcomes | [thread](05-thread.md#e6--auto-classify-thread-outcomes) | superseded → D45 |
-| E7 | Mod-driven Run verb (cut from D2) | [review-model](01-review-model.md#e7--mod-driven-run-verb-cut-from-d2) | proposed |
+| E7 | Mod-driven Run verb (cut from D2) | [review-model](01-review-model.md#e7--mod-driven-run-verb-cut-from-d2) | superseded → D51 |
 | E8 | Other built-in tools | [rendering](02-rendering.md#e8--other-built-in-tools) | proposed |
 | E9 | Nudge Claude toward `AskUserQuestion` (was D25) | [review-model](01-review-model.md#e9--nudge-claude-toward-askuserquestion-was-d25) | proposed |
 | E10 | Config surface (was D26) | [keys](04-keys.md#e10--config-surface-was-d26) | proposed |
@@ -126,3 +126,4 @@ What holds today, and why — rewritten when it changes, never appended to.
 | E15 | Review the files a turn touched, in the same review | [file-review](07-file-review.md#e15--review-the-files-a-turn-touched-in-the-same-review) | proposed |
 | E16 | Extended mode: cooperate with the agent (**analysis needed**) | [principles](00-principles.md#e16--extended-mode-cooperate-with-the-agent-analysis-needed) | proposed |
 | E17 | Marks only while reviewing | [rendering](02-rendering.md#e17--marks-only-while-reviewing) | proposed |
+| E18 | A thread opens with the person's likely first message | [thread](05-thread.md#e18--a-thread-opens-with-the-persons-likely-first-message) | proposed |
