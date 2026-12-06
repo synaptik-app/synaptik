@@ -531,7 +531,7 @@ async function blockCount($: EngineInterface): Promise<number> {
 async function applyAction($: EngineInterface, a: Action) {
   if (a.kind === 'end') return releaseReview($)
   if (a.kind === 'mark') return toggle($, a.index, a.verb)
-  if (a.kind === 'discuss') return openThread($, a.index)
+  if (a.kind === 'discuss') return spikeMode ? spikeAgent($, a.index) : openThread($, a.index)
   if (a.kind === 'comment') {
     const { index, text } = a
     await writeTray($, tray => finishTrayComment(draftComment(tray, index, text), index))
@@ -1148,6 +1148,65 @@ async function noteAgent($: EngineInterface, key: string, line: string, isSummar
 
 const agentLabel = (anchor: Anchor) => `Synaptik · ${quote(anchor.part?.text ?? anchor.block, 6)}`
 
+// --- Spike: a thread as its own fork agent, talked to in its view.
+// `/synaptik spike on` makes discuss start one; `/synaptik spike 2` starts one
+// for block 2 from the prompt. Throwaway: nothing here is the design.
+let spikeMode = false
+const spikeAgents = new Map<string, { key: string; included: boolean; turns: number; summary?: string; verdict?: string }>()
+const spikePrompt = (block: string) => `The person wants to discuss one block of your last reply with you, here in this view; they will write to you here.
+
+The block:
+"""
+${block}
+"""
+
+Answer each of their messages about it, briefly, as in a conversation. Use tools only when they ask for work that needs them.
+
+End every reply with these, each on its own lines:
+<summary>what this discussion should send back to the main conversation, as instructions to it; empty if nothing</summary>
+<verdict>include</verdict> or <verdict>exclude</verdict>: whether it is worth sending.
+
+Your first reply: one sentence that you're ready to discuss this block, then the tags.`
+
+// Spike: the thread's instructions, beside each prompt typed in its view (D14).
+const spikeInstructions = (spike: { key: string; included: boolean }) =>
+  `[Synaptik: you are discussing block ${spike.key} of the main conversation's last reply with the person. Their message above is about that block. Answer it briefly. The include switch is ${spike.included ? 'ON: the summary must say what the main conversation should do or know, never empty' : 'OFF: the summary may be empty'}. End your reply with <summary>…</summary> and <verdict>include</verdict> or <verdict>exclude</verdict>, each on its own lines, whatever the person asks about format.]`
+
+async function spikeAgent($: EngineInterface, index: number | string) {
+  const key = String(index)
+  const anchor = await threadAnchor($, key)
+  if (anchor === undefined) return $.ui.toast(`spike: no block ${key}`)
+  const started = Date.now()
+  // The block's agent, if it has one: open its view, ended or not; no new one.
+  const existing = [...spikeAgents].find(([, a]) => a.key === key)?.[0]
+  if (existing) {
+    const listed = (await $.agent.list()).find(a => a.id === existing)
+    const viewed = await $.ui.view({ agentId: existing }).catch((err: unknown) => ({ deny: String(err) }))
+    observe(`spike ${key} reuse ${existing} (listed: ${listed ? `${listed.status} row=${listed.hasRow}` : 'no'}): ${JSON.stringify(viewed)}`)
+    if (viewed.deny) $.ui.toast(`spike: its view ${viewed.deny}`)
+    return
+  }
+  // Named, to see whether it rests between messages instead of ending.
+  const spawned = await $.agent.spawn({ prompt: spikePrompt(anchor.part?.source ?? anchor.block), description: `❝ ${quote(anchor.part?.text ?? anchor.block, 6)}`, subagentType: 'fork', name: `thread-b${key}-${Date.now() % 10000}` })
+  observe(`spike ${key} spawn in ${Date.now() - started}ms: ${JSON.stringify(spawned)}`)
+  const id = spawned.agentId
+  if (!id) return $.ui.toast(`spike: not started ${spawned.deny ?? ''}`)
+  spikeAgents.set(id, { key, included: false, turns: 0 })
+  // The view moves only to an agent the tasks list shows: try at once, then
+  // again as it appears, up to 3 s, still answering the person's press.
+  let last = ''
+  for (let attempt = 1; attempt <= 30; attempt++) {
+    const listed = (await $.agent.list()).find(a => a.id === id)
+    const viewed = await $.ui.view({ agentId: id }).catch((err: unknown) => ({ deny: String(err) }))
+    const line = `(listed: ${listed ? listed.status : 'no'}): ${JSON.stringify(viewed)}`
+    if (line !== last || !viewed.deny) observe(`spike ${key} view try ${attempt} after ${Date.now() - started}ms ${line}`)
+    last = line
+    if (!viewed.deny) return
+    await $.clock.sleep(100)
+  }
+  $.ui.toast('spike: could not switch to its view')
+}
+
 // After a reload: the threads' agents are Synaptik's again, so their reports
 // reach the thread and their notices stay out of the main conversation.
 async function reclaimAgents($: EngineInterface) {
@@ -1325,6 +1384,15 @@ export const register: Register = on => {
       return {}
     }
     if (args === 'help') return { text: HELP }
+    if (args === 'spike on' || args === 'spike off') {
+      spikeMode = args === 'spike on'
+      return { text: `spike ${spikeMode ? 'on: discuss starts a fork agent' : 'off'}` }
+    }
+    const spikeAt = /^spike (\d+)$/.exec(args)
+    if (spikeAt) {
+      await spikeAgent($, Number(spikeAt[1]))
+      return {}
+    }
     if (args === 'on' || args === 'off') {
       const wanted = args === 'on'
       const was = await read($, isOn)
@@ -1362,6 +1430,19 @@ export const register: Register = on => {
     // One of Synaptik's agents ended a turn: its answer goes to its thread (D51).
     if (e.agentId) {
       const id = e.agentId
+      const spike = spikeAgents.get(id)
+      if (spike) {
+        const parsed = e.reason === 'answer' ? parseAnswer(e.answer) : undefined
+        spike.turns += 1
+        if (parsed?.summary !== undefined) spike.summary = parsed.summary
+        if (parsed?.verdict) {
+          spike.verdict = parsed.verdict
+          spike.included = parsed.verdict === 'include'
+        }
+        void $.agent.list().then(list => { const a = list.find(x => x.id === id); observe(`spike ${spike.key} after turn: status=${a?.status ?? 'gone'} row=${a?.hasRow ?? '-'}`) })
+        observe(`spike ${spike.key} turn ${spike.turns} (${e.reason}): verdict=${parsed?.verdict ?? '-'} summary=${JSON.stringify(parsed?.summary ?? null).slice(0, 120)}`)
+        $.ui.invalidate('ui.render')
+      }
       if (ownAgents.has(id)) {
         const ended = e.reason === 'answer' ? undefined : endedLine(e.reason, e.reason === 'refusal' ? e.refusal.explanation : null)
         await (ended ? onAgentEnded($, id, ended) : onAgentTurn($, id, e.answer, e.durationMs)).catch(err => observe(`agent ${id} report failed: ${String(err)}`))
@@ -1404,7 +1485,23 @@ export const register: Register = on => {
     return next({ ...e, message: { ...e.message, content: reworded } })
   }).catch(($, e, next) => next(e))
 
+  // Spike: the agent's report kept from the main chat.
+  on('agent.report', async ($, e, next) => {
+    const spike = spikeAgents.get(e.agentId)
+    if (!spike) return next(e)
+    observe(`spike ${spike.key} report (${e.status}) consumed: ${JSON.stringify(e.text.slice(0, 80))}`)
+    return { consumed: 'kept in its Synaptik thread' }
+  }).catch(($, e, next) => next(e))
+
   on('prompt.submit', async ($, e, next) => {
+    {
+      const spike = viewedAgent ? spikeAgents.get(viewedAgent) : undefined
+      if (spike && e.origin?.kind !== 'task-notification') {
+        const instructions = spikeInstructions(spike)
+        observe(`spike ${spike.key} prompt in its view (${JSON.stringify(e.text.slice(0, 40))}, origin ${e.origin?.kind ?? 'person'}): context added`)
+        return next({ ...e, context: [...(e.context ?? []), instructions] })
+      }
+    }
     if (e.origin?.kind !== 'task-notification' || ownAgents.size === 0) return next(e)
     const id = noticeAbout(e.text, new Set(ownAgents.keys()))
     if (!id) return next(e)
@@ -1465,8 +1562,38 @@ export const register: Register = on => {
 
   // --- The reply: the selected block's marker and in-place menu -------------
 
+  // Spike: a plain Button under the reply, outside any Client, to see whether
+  // its press counts as the person's own and so may switch the view.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (!spikeMode || e.surface !== 'terminal' || viewedAgent) return next(e)
+    const target = await read($, lastText)
+    if (!target || !target.includes(e.props.text.trim()) || e.props.text.trim() === '') return next(e)
+    const drawn = await next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {drawn}
+        <Button key="spike-discuss" onPress={() => void spikeAgent($, 2)}>❝ discuss block 2 (spike)</Button>
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
+    // Spike: the tags cut from its replies in its view.
+    if (viewedAgent && spikeAgents.has(viewedAgent)) {
+      const parsed = parseAnswer(e.props.text)
+      if (parsed.text === e.props.text.trim()) return next(e)
+      const drawn = await next({ ...e, props: { ...e.props, text: parsed.text } })
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column">
+          {drawn}
+          {/* The reply's summary in full, under it, dim. */}
+          <Text dimColor>{`  ⎿  ${parsed.verdict ?? 'no verdict'} · ${(parsed.summary?.trim() || 'no summary').replace(/\n/g, '\n     ')}`}</Text>
+        </Box>
+      )
+    }
     // One of Synaptik's agents in view: its replies draw without their report,
     // which is the thread's; the transcript keeps it whole (D51). Its other
     // rows draw as they would anywhere.
@@ -2046,6 +2173,24 @@ export const register: Register = on => {
     // So the band steps aside, and a review running ends.
     if (e.props.view.agentId) {
       if (holder) releaseReview($)
+      const spike = spikeAgents.get(e.props.view.agentId)
+      if (spike) {
+        const { Box, Text, Button } = $.ui.resolve(e)
+        return (
+          <Box flexDirection="column">
+            <Text dimColor>{`❝ spike · block ${spike.key} · ${spike.turns} turn${spike.turns === 1 ? '' : 's'}${spike.summary ? ` · ⎿ ${quote(spike.summary, 10)}` : ''}`}</Text>
+            <Box flexDirection="row">
+              <Button key="spike-back" onPress={() => void $.ui.view({}).then(r => observe(`spike back: ${JSON.stringify(r)}`), (err: unknown) => observe(`spike back failed: ${String(err)}`))}>
+                ◂ back to the reply
+              </Button>
+              <Text> </Text>
+              <Button key="spike-include" onPress={() => { spike.included = !spike.included; observe(`spike ${spike.key} include → ${spike.included}`); $.ui.invalidate('ui.render') }}>
+                {spike.included ? '✓ include in review' : '○ include in review'}
+              </Button>
+            </Box>
+          </Box>
+        )
+      }
       return next(e)
     }
     const target = await read($, lastText)
