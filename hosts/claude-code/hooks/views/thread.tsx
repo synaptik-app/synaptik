@@ -7,7 +7,7 @@ import type { Elements } from 'claude-code'
 import { drawnRows } from '../../src/layout'
 import { forPane, rowRecord } from '../../src/pane'
 import { cells } from '../../src/review'
-import { reportState } from '../../src/threads'
+import { hasAnswer, reportState } from '../../src/threads'
 import { reportLine, START_QUESTION, STOP_LABEL } from '../../src/waiting'
 import type { Thread } from '../../src/threads'
 
@@ -185,12 +185,15 @@ export function ThreadView(
         </Box>
       </Box>
       {rule}
-      <Box flexDirection="row">
-        <Button key={threadSwitchKey(m.id)} onPress={() => void actions.toggleInclude()}>
-          {t.included ? '✓ include in review' : '○ include in review'}
-        </Button>
-        {note ? <Text dimColor>{` · ${note}`}</Text> : null}
-      </Box>
+      {/* No switch until the first answer: an empty thread has nothing to include (#270). */}
+      {hasAnswer(t) ? (
+        <Box flexDirection="row">
+          <Button key={threadSwitchKey(m.id)} onPress={() => void actions.toggleInclude()}>
+            {t.included ? '✓ include in review' : '○ include in review'}
+          </Button>
+          {note ? <Text dimColor>{` · ${note}`}</Text> : null}
+        </Box>
+      ) : null}
       {/* The summary as the review sends it, under the switch, while the switch
           is on: off, nothing goes. Its sections' labels say what each line is. */}
       {t.included && t.summary ? (

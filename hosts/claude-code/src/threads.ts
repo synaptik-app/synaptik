@@ -202,6 +202,12 @@ export function withAnswer(thread: Thread, raw: string, isReport = false): Threa
   }
 }
 
+// Whether the thread has its first answer: until then there's nothing to
+// include, so the pane has no switch (#270).
+export function hasAnswer(thread: Thread): boolean {
+  return thread.messages.some(m => m.role === 'agent')
+}
+
 // Whether the summary should be written: included, and the last answer came
 // without one, or its summary is empty (the person included it anyway).
 export function needsSummary(thread: Thread): boolean {

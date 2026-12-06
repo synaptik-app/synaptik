@@ -118,7 +118,8 @@ answers. Its state, when it has one, is a dim note beside the switch: `writing�
 this thread`.
 
 **The include switch** is a button: a click, or ↓ to it and ⏎. It shows
-`✓ include in review` when on. No hotkey. ↑/↓ move between the field and the
+`✓ include in review` when on. It appears with the thread's first answer: an
+empty thread has nothing to include, so it has no switch (#270). No hotkey. ↑/↓ move between the field and the
 switch however long the thread; the wheel and the page keys scroll it. The pane
 follows the thread: after each change it scrolls to its end, once redrawn.
 
