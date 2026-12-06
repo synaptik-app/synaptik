@@ -294,23 +294,25 @@ test('a run interrupted before it reported is a line in the thread, and the agen
   expect(forks).toHaveLength(before)
 })
 
-test("a thread switched off starts its agent at once: no summary written first, the thread itself its tasks", async ($, on) => {
+test("a thread switched off starts its agent at once: no summary written first, the summary as it stands its tasks", async ($, on) => {
   await start($, on, F)
   await fullscreen($, F)
   await review($)
   await clickAndPress(await fullscreen($, F), CACHE, ['d'])
-  // Switched off by the person: answers come without a summary.
-  await inPane($, pane => pane.press({ key: `${PANE}-include` }))
-  await inPane($, pane => pane.press({ key: `${PANE}-include` }))
   forkAnswer.text = "I can't count from here."
   await send($, 'are the counts right?')
+  // The switch shows once there's an answer (#270). Switched on, the summary is
+  // written; switched off by the person, it stands and answers come without one.
+  forkAnswer.text = 'Check the counts.'
+  await inPane($, pane => pane.press({ key: `${PANE}-include` }))
+  await inPane($, pane => pane.press({ key: `${PANE}-include` }))
   const before = forks.length
   forkAnswer.text = 'Starting an agent on it.\n<next>agent</next>'
   await startIt($)
   expect(spawned).toHaveLength(1)
   // The answer's fork, then the summary rewritten after the start: none before it.
   expect(forks.length - before).toBe(2)
-  expect(spawned[0]!.prompt).toContain('No summary was written for this thread')
+  expect(spawned[0]!.prompt).toContain('Check the counts.')
 })
 
 test("a refused start leaves a current summary current; a run that ended without a report doesn't", async ($, on) => {

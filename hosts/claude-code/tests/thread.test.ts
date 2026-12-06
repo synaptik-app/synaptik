@@ -77,6 +77,14 @@ test('a message is a fork that carries the block, and its answer shows in the pa
   expect(forks[1]).toContain('Person: why Redis?\n\nYou: An answer.')
 })
 
+test('#270: an empty thread has no switch; it shows, off, with the first answer', async ($, on) => {
+  await openThread($, on)
+  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(false)
+  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: ' · summarised when you close this' })))).toBe(false)
+  await send($, 'why Redis?')
+  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(true)
+})
+
 test('the switch includes the thread, and shows it', async ($, on) => {
   await openThread($, on)
   await send($, 'why Redis?')
@@ -413,11 +421,13 @@ test('#249 review: two sends at once make one fork and one queued message', asyn
 
 test('#249 review: once an answer lands with messages queued, the next fork is theirs, not a summary without them', async ($, on) => {
   await openThread($, on)
+  // Included after a first answer, as the switch shows only then (#270).
+  forkAnswer.text = 'An answer.'
+  await send($, 'zero?')
   await include($)
   let release = () => {}
   forkHold.until = new Promise<void>(resolve => (release = resolve))
   // An answer without its summary: one would be written once nothing is pending.
-  forkAnswer.text = 'An answer.'
   await send($, 'first?')
   await send($, 'second?')
   const before = forks.length

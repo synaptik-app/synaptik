@@ -32,6 +32,7 @@ import {
   hasThread,
   markFirst,
   needsSummary,
+  hasAnswer,
   NEW_THREAD,
   noticeAbout,
   parseAnswer,
@@ -1064,6 +1065,8 @@ function noAnswer(reason: string): string {
 }
 
 async function toggleInclude($: EngineInterface, key: string) {
+  // No switch is drawn before the first answer; a press that raced it does nothing.
+  if (!hasAnswer((await read($, threads))[key] ?? NEW_THREAD)) return
   // Switched on, the thread is what the review sends for this part: its mark
   // goes, a comment's text kept for c, as Backspace keeps it (#238).
   if (!(await read($, threads))[key]?.included) await writeTray($, tray => clearMark(tray, key))
@@ -1752,7 +1755,7 @@ export const register: Register = on => {
       ...(t.pending > 0 ? [threadStopKey(e.requestId)] : []),
       ...(t.isAgentAsked ? [threadAgentStartKey(e.requestId), threadAgentSkipKey(e.requestId)] : []),
       field,
-      threadSwitchKey(e.requestId),
+      ...(hasAnswer(t) ? [threadSwitchKey(e.requestId)] : []),
     ]
     // Where the focus is: the field until something else took it, as the field
     // takes it by itself (autoFocus).

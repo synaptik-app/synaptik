@@ -28,8 +28,10 @@ Each step says what to **do**, then what to **expect**. Mark each expectation: �
 1. **Do:** click the band's "click here to review the reply", then click the Redis paragraph, press `d`
    - **Expect:** a pane opens beside the transcript, titled `❝ "For the session store…"`, with the paragraph dim at its top
    - **Expect:** the keyboard is in the pane's field, and the review let go: the band no longer says "Block N of M"
+   - **Expect:** no include switch under the field yet: the thread has nothing to include
 2. **Do:** type `why Redis?`, press `⏎`
    - **Expect:** your message, `⠋ Thinking… · 1s` with its spinner turning, then the answer, and the pane scrolled so the field shows
+   - **Expect:** with the answer, `○ include in review` under the field
 3. **Do:** type `first line`, then `\` and `⏎`, then `second line`, press `⏎`
    - **Expect:** `\` then `⏎` is a new line in the field, and the message is sent with both lines
 4. **Do:** press `↓`, then `↑`

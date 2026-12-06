@@ -2,7 +2,7 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { anchorOf, answerBeforeQueued, clearedThreads, hasThread, markFirst, needsSummary, NEW_THREAD, parseAnswer, queuedOf, sendQueued, summaries, summaryPrompt, threadPrompt, unforked, withAnswer, withoutQueued } from './threads'
+import { anchorOf, answerBeforeQueued, clearedThreads, hasAnswer, hasThread, markFirst, needsSummary, NEW_THREAD, parseAnswer, queuedOf, sendQueued, summaries, summaryPrompt, threadPrompt, unforked, withAnswer, withoutQueued } from './threads'
 import type { Thread } from './threads'
 
 const talked: Thread = {
@@ -190,4 +190,11 @@ test('a question no fork could answer goes back to the field, with what was queu
   expect(back.thread.draft).toBe('why?\nand?')
   expect(back.thread.messages).toEqual([...talked.messages, { role: 'status', text: '✗ Not answered' }])
   expect(back.thread.pending).toBe(0)
+})
+
+test('#270: a thread has an answer once the thread itself answered, not before', () => {
+  expect(hasAnswer(NEW_THREAD)).toBe(false)
+  expect(hasAnswer({ ...NEW_THREAD, messages: [{ role: 'person', text: 'why?' }] })).toBe(false)
+  expect(hasAnswer({ ...NEW_THREAD, messages: [{ role: 'person', text: 'why?' }, { role: 'status', text: '◼ Answer cancelled' }] })).toBe(false)
+  expect(hasAnswer({ ...NEW_THREAD, messages: [{ role: 'person', text: 'why?' }, { role: 'agent', text: 'Because.' }] })).toBe(true)
 })
