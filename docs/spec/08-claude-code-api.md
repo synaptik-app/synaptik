@@ -5,7 +5,7 @@ open. **The installed version's types are the authority**
 (`.claude-plugin/types/claude-code/index.d.ts`, written when a session loads the
 mod) — over this file and over the published docs, which lag.
 
-Requires Claude Code **v2.1.328+**, in the terminal (D40): the version CI tests on (D36). An older Claude Code installs an earlier release. `Raster` and `Image`
+Requires Claude Code **v2.1.340+**, in the terminal (D40): the version CI tests on (D36). An older Claude Code installs an earlier release. `Raster` and `Image`
 are terminal-only and unused; the mod draws with `Box`, `Text`, `Button`,
 `Input` and `Markdown`.
 
@@ -77,7 +77,7 @@ to block user-installed mods.
 | A paste of 4 lines or more | Claude Code keeps it aside, with a `[Pasted text #N +M lines]` reference in the prompt box; its text never reaches a hook, so it can't be moved into a comment. Claude Code's own behaviour, not a bug |
 | `onScreen` | fullscreen only; per reply piece, not per element |
 | `$.ui.view({ agentId })` | only from the person's own input, and only while the agent is in the tasks list |
-| `$.model.fork` | resolves once, with the reply's `text` and `usage`: no partial text or thinking along the way, and no way to stop it (2.1.330 types) |
+| `$.model.fork` | resolves once, with the reply's `text` and `usage`: no partial text or thinking along the way (2.1.330 types); since 2.1.337 a `signal` cuts it, answering `aborted` (#267) |
 | Plugins' input after a Stop | refused until the person sends input: `the session was stopped and nobody has sent input since`. A Stop is Esc or Ctrl+C on a turn, or Ctrl+C at an idle prompt (`session.stop`); a thread's message doesn't clear it, being the mod's, not the session's. Claude Code's engine rule, behind the `tengu_plugin_input_refusal` flag, on by default (2.1.328, read from the binary). Seen on `$.agent.spawn` (#237); it holds plugins' input in general, so likely `$.session.send` too |
 | The session's permission mode | no call reads it. Claude Code's settings hooks carry it (`permission_mode` on `classic.UserPromptSubmit`, `classic.Stop`, …), so a mod knows it as of the last prompt or turn end; `classic.SessionStart` comes before a mod listens. Shift+Tab raises no event: only the prompt's hint line (`PromptHint`) is drawn again, its text showing `shift+tab to cycle` outside the default mode and nothing of which mode (2.1.328, #225) |
 | Ctrl+C and Ctrl+D | the engine's alone: a `Button` whose `action` is `app:interrupt` (or `app:exit`) is refused, `its key cannot be rebound`, so a mod can't take them, in a pane or anywhere (2.1.328, #240) |
@@ -192,7 +192,7 @@ the numbers are not decision numbers.
     the scrolling was decided against. The tall-reply middle is #64.
 17. **`$.fs.read` on 2.1.301** (D49, #208). It's in the types from 2.1.311, and
     the #155 spike read a plan file with it on 2.1.325. **Moot** (2026-11-19):
-    the oldest supported version is 2.1.328.
+    the oldest supported version is the one CI tests on (D36).
 
 ### Extension points noted
 

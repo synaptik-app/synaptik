@@ -20,7 +20,7 @@ If you cannot state a concrete failure, it is not a finding.
 
 ## What CI already does
 
-Do not re-check it; trust its result. CI runs on Claude Code 2.1.328, the one
+Do not re-check it; trust its result. CI runs on Claude Code 2.1.340, the one
 version supported and tested:
 
 - `claude plugin validate` on the mod, the marketplace and the test bench's
@@ -44,7 +44,7 @@ code.
    throw. Look for work that grows with the transcript inside a render hook,
    anything awaited without need, and redraws on every event rather than on a
    change (D33).
-3. **The mods API.** CI type-checks every `$` call against 2.1.328, so a call
+3. **The mods API.** CI type-checks every `$` call against 2.1.340, so a call
    that doesn't exist fails there. What gets through is a call cast past the
    types (`as never`, `as unknown`) or one whose behaviour, not its shape, is
    new to this PR. Flag those, on a path no test exercises especially. The

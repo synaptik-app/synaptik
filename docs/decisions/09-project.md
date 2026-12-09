@@ -56,10 +56,14 @@ account on anyone's side.
   (#52): once the repository is public anyone can add it. Tried and working in
   #54 before that, then held back as not worth offering for an alpha.
 - **2026-11-19** — one Claude Code version is supported: the one CI tests on,
-  raised as that moves (now 2.1.328). Claude Code updates itself, and an older
+  raised as that moves (2.1.328 at the time). Claude Code updates itself, and an older
   one (a package manager's, or pinned by a team) installs an earlier release,
   from the marketplace's history or its zip. Code for older versions goes with
   each raise.
+- **2026-12-09** — raised to 2.1.340 (#265), for what #272 and its neighbours
+  use: the engine's own state (the permission mode), `lasts: "transcript"`,
+  `$.model.fork`'s `signal`, `ui.key`, and 2.1.339's `$.model.complete({ from })`;
+  2.1.340 also fixes 2.1.339 turning some plugins off.
 
 ---
 
