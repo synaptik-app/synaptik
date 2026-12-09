@@ -1152,6 +1152,9 @@ const agentLabel = (anchor: Anchor) => `Synaptik · ${quote(anchor.part?.text ??
 // `/synaptik spike on` makes discuss start one; `/synaptik spike 2` starts one
 // for block 2 from the prompt. Throwaway: nothing here is the design.
 let spikeMode = false
+// Cost probe: each spike agent's running totals, and when its last turn ended.
+const spikeCost = new Map<string, { write: number; read: number; input: number; output: number; usd: number }>()
+const spikeLast = new Map<string, number>()
 const spikeAgents = new Map<string, { key: string; included: boolean; turns: number; summary?: string; verdict?: string }>()
 const spikePrompt = (block: string) => `The person wants to discuss one block of your last reply with you, here in this view; they will write to you here.
 
@@ -1439,7 +1442,34 @@ export const register: Register = on => {
           spike.verdict = parsed.verdict
           spike.included = parsed.verdict === 'include'
         }
-        void $.agent.list().then(list => { const a = list.find(x => x.id === id); observe(`spike ${spike.key} after turn: status=${a?.status ?? 'gone'} row=${a?.hasRow ?? '-'}`) })
+        // Probe: the summary and verdict asked after the agent's own conversation,
+        // in one cached request with no tool and nothing in its view (2.1.339 \`from\`).
+        void (async () => {
+          const t0 = Date.now()
+          try {
+            const r = await $.model.complete({
+              from: { agentId: id },
+              prompt: `[Synaptik] Write the summary of this discussion of block ${spike.key} for the main conversation, and whether it is worth sending. The include switch is ${spike.included ? 'ON: the summary must say something, at least a Context line' : 'OFF: the summary may be empty'}. Sections, each only when it has something: Context:, Actions:, Decisions:, Open questions:. Reply with <summary>…</summary> then <verdict>include</verdict> or <verdict>exclude</verdict>, nothing else.`,
+            })
+            if (!r.isAnswered) return observe(`spike ${spike.key} from-summary: no answer ${JSON.stringify(r).slice(0, 160)}`)
+            const parsed = parseAnswer(r.text)
+            const u = r.usage as unknown as Record<string, number>
+            observe(`spike ${spike.key} from-summary in ${Date.now() - t0}ms: verdict=${parsed.verdict ?? '-'} summary=${JSON.stringify(parsed.summary ?? null).slice(0, 100)} · cache write ${u.cache_creation_input_tokens ?? '?'} · cache read ${u.cache_read_input_tokens ?? '?'} · input ${u.input_tokens ?? '?'} · output ${u.output_tokens ?? '?'}`)
+          } catch (err) {
+            observe(`spike ${spike.key} from-summary failed: ${String(err)}`)
+          }
+        })()
+        // Cost probe: this turn's tokens and dollars, as the change since the last turn.
+        void $.agent.list().then(list => {
+          const a = list.find(x => x.id === id)
+          const sum = (k: 'input_tokens' | 'cache_creation_input_tokens' | 'cache_read_input_tokens' | 'output_tokens') => (a?.usage ?? []).reduce((n, u) => n + (u[k] ?? 0), 0)
+          const now = { write: sum('cache_creation_input_tokens'), read: sum('cache_read_input_tokens'), input: sum('input_tokens'), output: sum('output_tokens'), usd: a?.cost?.usd ?? 0 }
+          const was = spikeCost.get(id) ?? { write: 0, read: 0, input: 0, output: 0, usd: 0 }
+          spikeCost.set(id, now)
+          const idle = spikeLast.get(id) === undefined ? 'first' : `${Math.round((Date.now() - spikeLast.get(id)!) / 1000)}s idle`
+          spikeLast.set(id, Date.now())
+          observe(`spike ${spike.key} cost (${idle}): cache write ${now.write - was.write} · cache read ${now.read - was.read} · input ${now.input - was.input} · output ${now.output - was.output} · $${(now.usd - was.usd).toFixed(4)}`)
+        })
         observe(`spike ${spike.key} turn ${spike.turns} (${e.reason}): verdict=${parsed?.verdict ?? '-'} summary=${JSON.stringify(parsed?.summary ?? null).slice(0, 120)}`)
         $.ui.invalidate('ui.render')
       }
@@ -1495,6 +1525,8 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     {
+      // Probe: every prompt, with the view the band last saw.
+      observe(`prompt.submit (${e.origin?.kind ?? 'person'}): viewed=${viewedAgent ?? 'main'} spike=${viewedAgent ? spikeAgents.has(viewedAgent) : false} ${JSON.stringify(e.text.slice(0, 30))}`)
       const spike = viewedAgent ? spikeAgents.get(viewedAgent) : undefined
       if (spike && e.origin?.kind !== 'task-notification') {
         const instructions = spikeInstructions(spike)
