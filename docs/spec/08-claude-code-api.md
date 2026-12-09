@@ -22,19 +22,21 @@ hooks (P3).
 | `session.start` | registers `/synaptik`, and picks up the last reply |
 | `session.end` | after `/resume` or `/clear`, picks up the reply of the session that follows |
 | `command.run` | answers `/synaptik` only; other commands aren't touched |
-| `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) brings its report to the thread (D51) |
-| `session.append` | rewords Claude Code's notice about one of Synaptik's own agents, without its result, and keeps what the person types in one's view for its thread (D51); every row passes on, the notice reworded |
-| `prompt.submit` | drops that notice's prompt, so it starts no turn (D51); every other prompt passes untouched |
-| `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, and its own panes: the navigator and discuss threads. It also notes which turn row is the newest, without changing it. |
+| `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) brings its summary and verdict, and its turn's text, to the thread (D52) |
+| `session.append` | keeps what the person types in a thread's agent's view for its thread (D52); every row passes on |
+| `prompt.submit` | adds a thread's instructions as `context` to a prompt typed in its agent's view (D52), the text unchanged; every other prompt passes untouched |
+| `agent.report` | consumes a thread's agent's reports, so the main conversation hears nothing of them (D52) |
+| `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (its first row as the block, its replies without their tags). It also notes which turn row is the newest, without changing it. |
 | `ui.message` | receives clicks and keys from its own elements |
-| `ui.focus`, `ui.scroll`, `ui.close` | tracks focus in the band and its own panes, moves between blocks and within a thread, and notices its panes closing: closing a thread asks for its summary. It refuses focus only on its own hidden keys. |
+| `ui.focus`, `ui.scroll`, `ui.close` | tracks focus in the band and the navigator, moves between blocks, and notices the navigator closing. It refuses focus only on its own hidden keys. |
 | `prompt.edit` | colours the ✓ ✗ ✎ glyphs in the box, proposes the suggestion again when you empty it, and moves a paste into a comment you have open. Typing there ends a review. |
 | `prompt.change` | proposes the suggestion again after a clear, an undo or a recalled entry, and puts the whole review in the box when you take the shortened one |
 
 `ui.render` draws on `AssistantMessage` (the reply, and in a thread's agent's
-view its replies without the report), `AbovePrompt` (the band), `Pane` (the
-navigator and thread panes), `TurnDuration` (to reveal the end of a tall reply)
-and `AgentRow` (a thread's agent's label).
+view its replies without their tags and with the latest summary), `UserMessage`
+(a thread's agent's first row, as its block), `AbovePrompt` (the band), `Pane`
+(the classic navigator), `TurnDuration` (to reveal the end of a tall reply) and
+`AgentRow` (a thread's agent's label).
 
 **Calls:**
 
@@ -44,16 +46,16 @@ and `AgentRow` (a thread's agent's label).
 | `$.prompt.fill` | the full text, when a shortened suggestion is taken (D30) |
 | `$.prompt.read` | whether the box holds text, for the discard warning (D24) |
 | `$.session.messages`, `$.session.id` | the last reply, on start, resume and clear |
-| `$.model.fork` | a thread's answers, summary and verdict (D14) |
-| `$.agent.spawn`, `$.agent.list` | a thread's agent, and whether it is still running or already done (D51) |
-| `$.session.send` | the thread's `<to-agent>` to its agent (D51) |
-| `$.ui.open`, `$.ui.close`, `$.ui.focus` | the navigator and thread panes |
+| `$.agent.spawn`, `$.agent.list` | a thread's agent, whether it is still listed, and a new one when Claude Code dropped it (D52) |
+| `$.ui.view` | switching to a thread's agent's view, and back, on the person's press (D52) |
+| `$.model.complete({ from })` | a thread's summary on switch-on, after its agent's conversation (D52) |
+| `$.ui.open`, `$.ui.close`, `$.ui.focus` | the classic navigator pane, and focus in the band |
 | `$.ui.scroll` | bringing the reply into view, from the person's own keys |
 | `$.ui.invalidate` | redrawing the reply, band and panes after a change |
 | `$.ui.resolve` | the engine's own drawing, wrapped whole |
 | `$.ui.toast` | short notices |
 | `$.command.register` | `/synaptik` (D39) |
-| `$.state` | the tray and review state, typed in `types/index.d.ts` |
+| `$.state` | the tray and review state, typed in `types/index.d.ts`; threads with `lasts: "transcript"` (D52) |
 | `$.clock.sleep` | the band hint's timer |
 
 **Security note (relevant to corporate use):** mods are not sandboxed and run
@@ -76,7 +78,11 @@ to block user-installed mods.
 | Module reload | closes the mod's panes (`ui.close`, origin `unload`) |
 | A paste of 4 lines or more | Claude Code keeps it aside, with a `[Pasted text #N +M lines]` reference in the prompt box; its text never reaches a hook, so it can't be moved into a comment. Claude Code's own behaviour, not a bug |
 | `onScreen` | fullscreen only; per reply piece, not per element |
-| `$.ui.view({ agentId })` | only from the person's own input, and only while the agent is in the tasks list |
+| `$.ui.view({ agentId })` | only from the person's own input: a press in the band or a pane, a command. A press in the reply is not theirs, a block's `Client` and a plain transcript `Button` alike (`not person-initiated`, 2.1.337, #272). An ended agent opens until Claude Code drops it, after a while: `no agent under that id` |
+| `agent.report` | `{ consumed }` keeps an agent's report from its parent: no notice, no turn, no dropped prompt (2.1.337, #272) |
+| `prompt.submit` in an agent's view | raised for a prompt typed there; `context` added on the way down reaches that agent, the text unchanged. The input doesn't name the agent: the view is the band's `view.agentId` (2.1.337, #272) |
+| `$.model.complete({ from: { agentId } })` | ⚠️ one request after that agent's conversation, from its cache, no tool; refused for an agent past the 16 that answered last or silent since a compaction (2.1.339 types, unprobed) |
+| A fork agent before the main conversation's first turn | starts and answers, on a fresh or resumed session (2.1.337, #272), where `$.model.fork` answers `nothing-to-fork` |
 | `$.model.fork` | resolves once, with the reply's `text` and `usage`: no partial text or thinking along the way (2.1.330 types); since 2.1.337 a `signal` cuts it, answering `aborted` (#267) |
 | Plugins' input after a Stop | refused until the person sends input: `the session was stopped and nobody has sent input since`. A Stop is Esc or Ctrl+C on a turn, or Ctrl+C at an idle prompt (`session.stop`); a thread's message doesn't clear it, being the mod's, not the session's. Claude Code's engine rule, behind the `tengu_plugin_input_refusal` flag, on by default (2.1.328, read from the binary). Seen on `$.agent.spawn` (#237); it holds plugins' input in general, so likely `$.session.send` too |
 | The session's permission mode | no call reads it. Claude Code's settings hooks carry it (`permission_mode` on `classic.UserPromptSubmit`, `classic.Stop`, …), so a mod knows it as of the last prompt or turn end; `classic.SessionStart` comes before a mod listens. Shift+Tab raises no event: only the prompt's hint line (`PromptHint`) is drawn again, its text showing `shift+tab to cycle` outside the default mode and nothing of which mode (2.1.328, #225) |
@@ -95,7 +101,7 @@ Answered by the spike on 2026-10-15, against the installed types, unless dated.
 | # | Question | Answer |
 |---|---|---|
 | Q3 | Does `ui.press` see raw arrow keys? | **No.** Keys reach a mod only through a linear focus ring, or a `Client` that was clicked; ↑/↓ apart from ←/→ needs a pane's scroll (D20, D31). |
-| Q6 | `$.model.fork` signature and context | One tool-less question over the session's own transcript, same model and system prompt, cached. Forks run in parallel; a thread costs about its own text (2.1.309, D45). |
+| Q6 | `$.model.fork` signature and context | One tool-less question over the session's own transcript, same model and system prompt, cached. Forks run in parallel; a thread costs about its own text (2.1.309, D45; D14 and D45 since superseded by D52). |
 | Q8 | The hook framework in depth | `on(event, matcher, hook)`, `.catch` for fail-to-vanilla, render hooks may not write state but may `$.ui.invalidate`, `$.state` contracts in `types/`. Chain order among mods follows load order (tested, D33). |
 | Q10 | Can the `AssistantMessage` hook match Claude Code's markdown? | **Yes.** Compared on and off construct by construct (lists, nesting, table, code, blockquote): identical once the mod draws no column of its own and keeps the top margin. A `Box` background around `Markdown` paints behind the text. |
 | Q11 | Is `prompt.suggest` a separate layer beside typed text? | **No** — it shows only in an empty box. Turned out not to matter (D30). |

@@ -74,7 +74,7 @@ What holds today, and why — rewritten when it changes, never appended to.
 | D9 | Unified question model | [review-model](01-review-model.md#d9--unified-question-model) | superseded → E12 |
 | D10 | Build the prose path first | [review-model](01-review-model.md#d10--build-the-prose-path-first) | superseded → D4 |
 | D11, D12, D13 | Held tool calls, Discuss, answer-and-forward | [review-model](01-review-model.md#d11-d12-d13--held-tool-calls-discuss-answer-and-forward) | superseded → E12 |
-| D14 | Thread isolation via `$.model.fork` | [thread](05-thread.md#d14--thread-isolation-via-modelfork) | settled |
+| D14 | Thread isolation via `$.model.fork` | [thread](05-thread.md#d14--thread-isolation-via-modelfork) | superseded → D52 |
 | D15 | Escalation ladder | [thread](05-thread.md#d15--escalation-ladder) | dead |
 | D16–D19 | Branched sessions, depth, merge, worktrees | [thread](05-thread.md#d16d19--branched-sessions-depth-merge-worktrees) | superseded → E1–E4 |
 | D20 | Modal navigation with visible controls on the selected block | [navigation](03-navigation.md#d20--modal-navigation-with-visible-controls-on-the-selected-block) | settled |
@@ -102,13 +102,14 @@ What holds today, and why — rewritten when it changes, never appended to.
 | D42 | No key setup: Synaptik reads and writes no key bindings | [keys](04-keys.md#d42--no-key-setup-synaptik-reads-and-writes-no-key-bindings) | superseded → D32 |
 | D43 | Step into a code block, drawn as windows of the whole block | [navigation](03-navigation.md#d43--step-into-a-code-block-drawn-as-windows-of-the-whole-block) | settled |
 | D44 | Step into a table, placing its rows with Claude Code's own layout | [navigation](03-navigation.md#d44--step-into-a-table-placing-its-rows-with-claude-codes-own-layout) | settled |
-| D45 | Threads in a pane of their own, one per block | [thread](05-thread.md#d45--threads-in-a-pane-of-their-own-one-per-block) | settled |
+| D45 | Threads in a pane of their own, one per block | [thread](05-thread.md#d45--threads-in-a-pane-of-their-own-one-per-block) | superseded → D52 |
 | D46 | A thread on a code line or table row | [thread](05-thread.md#d46--a-thread-on-a-code-line-or-table-row) | settled |
 | D47 | Compile format: a marked-up outline of the reply | [sending](06-sending.md#d47--compile-format-a-marked-up-outline-of-the-reply) | settled |
 | D48 | The history stays in the issues and pull requests | [project](09-project.md#d48--the-history-stays-in-the-issues-and-pull-requests) | settled |
 | D49 | The plan is reviewed on request, in Synaptik's own row | [review-model](01-review-model.md#d49--the-plan-is-reviewed-on-request-in-synaptiks-own-row) | settled |
 | D50 | Declined questions are reviewed with the reply | [review-model](01-review-model.md#d50--declined-questions-are-reviewed-with-the-reply) | settled |
-| D51 | A thread's tasks run in its agent | [thread](05-thread.md#d51--a-threads-tasks-run-in-its-agent) | settled |
+| D51 | A thread's tasks run in its agent | [thread](05-thread.md#d51--a-threads-tasks-run-in-its-agent) | superseded → D52 |
+| D52 | A thread is its own fork agent, talked to in its view | [thread](05-thread.md#d52--a-thread-is-its-own-fork-agent-talked-to-in-its-view) | settled |
 | E1 | Branched sub-sessions (was D16, D17) | [thread](05-thread.md#e1--branched-sub-sessions-was-d16-d17) | dead |
 | E2 | A thread's tasks run in a subagent | [thread](05-thread.md#e2--a-threads-tasks-run-in-a-subagent-was-promote-a-thread-to-a-branched-session) | superseded → D51 |
 | E3 | Worktree isolation (was D19) | [thread](05-thread.md#e3--worktree-isolation-was-d19) | dead |
