@@ -81,7 +81,8 @@ empty summary while on reads `goes with your review: nothing yet`.
 **The band**, while a thread's view is open, holds `◂ back to the reply`
 (`$.ui.view({})`) and the include switch, under a line naming the thread and its
 turns. No switch until the thread has answered (#270). Its notes, beside it as
-in the review: `writing…` while a summary is being written on switch-on.
+in the review: `writing…` while a summary is being asked, after a turn or on
+switch-on.
 
 **Tools and permissions** are the agent's own, under the session's mode: its
 permission prompts are Claude Code's, wherever the person is. It may start
@@ -96,9 +97,11 @@ no tool and nothing in its view. The prompt carries the summary rules (below)
 and the switch's state, and asks for `<summary>…</summary>` and
 `<verdict>include|exclude</verdict>`. It takes a second or two (measured on
 2.1.340: 1.3–2.0 s, about 47k tokens read from the cache, a few hundred written).
-Meanwhile the band's note says `writing…`. One that fails, or is refused (an agent
-"past the 16 that answered last", or silent since a compaction), leaves the last
-summary as it was.
+Meanwhile the band's note says `writing…`. It runs apart from the hook that
+hears the turn end, which passes the event on at once, and is cut after 30
+seconds (`signal`). One that fails, is cut, or is refused (an agent "past the 16
+that answered last", or silent since a compaction), leaves the last summary as
+it was.
 
 **The summary is written for its use**: the person's next prompt to the main
 conversation, under the block's quote. It comes in sections, each label once and

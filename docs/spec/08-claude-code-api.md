@@ -22,7 +22,7 @@ hooks (P3).
 | `session.start` | registers `/synaptik`, and picks up the last reply |
 | `session.end` | after `/resume` or `/clear`, picks up the reply of the session that follows |
 | `command.run` | answers `/synaptik` only; other commands aren't touched |
-| `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) brings its summary and verdict, and its turn's text, to the thread (D52) |
+| `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) keeps its turn's text for the thread and starts the request for its summary and verdict (`$.model.complete({ from })`), which runs apart from the hook: the event passes on at once (D52) |
 | `session.append` | keeps what the person types in a thread's agent's view for its thread (D52); every row passes on |
 | `agent.report` | consumes a thread's agent's reports, so the main conversation hears nothing of them (D52) |
 | `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (its first row as the block, the latest reply's summary under it). It also notes which turn row is the newest, without changing it. |

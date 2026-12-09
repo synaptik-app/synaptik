@@ -80,12 +80,16 @@ own conversation, served from its cache, with no tool and nothing in its view.
 The prompt carries the summary rules and the switch's state, and asks for
 `<summary>…</summary>` and `<verdict>include|exclude</verdict>`. Measured on
 2.1.340 (#272): 1.3–2.0 s, about 47k tokens read from the cache and a few
-hundred written per summary. A request that fails leaves the last summary as it
-was.
+hundred written per summary. The request runs apart from the hook that hears
+the turn end, which passes the event on at once, so no hook waits on it; one
+that doesn't answer within 30 seconds is cut (`signal`). A request that fails,
+or is cut, leaves the last summary as it was. While one runs, the band's note
+says `writing…`.
 
 **The summary of the latest reply hangs under it**, dim, led by `⎿`, labelled by its fate:
 `goes with your review:` while included, `not sent · switch it on to include`
-while off. Older replies drop theirs. The summary is written as the person's
+while off, and `put in your review:` for the reply whose verdict just switched it
+on. Older replies drop theirs. The summary is written as the person's
 instruction to the main conversation, in sections, each only when it has
 something: `Context:` first, when the Actions rest on what the main conversation
 never saw (what the agent found, ran or was told); `Actions:`, what is left to do;
@@ -98,7 +102,8 @@ it isn't done again. A thread that only explained has an empty summary and
 verdict sets it until the person touches it; from then on the summary's prompt
 carries the switch's state, and while it is on every summary sends something (a
 `Context:` line at least). Switched on with no summary yet, one is asked at once,
-the same way.
+the same way. With `/synaptik off`, no summary is asked after a turn; `on`
+asks one for the turns missed.
 
 **The block stays in sight**: its first row in the agent's view, the prompt that
 started it, is drawn dim as the pane drew its anchor (a row as a record, D46).
