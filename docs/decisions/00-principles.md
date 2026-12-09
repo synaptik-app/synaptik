@@ -28,13 +28,12 @@ model for anything, and does not teach it any protocol.
   sections and no tool hooks: the session works the same with or without the
   mod.
 - **The mod's own agents and model calls are outside the flow.** A thread is
-  a fork agent of the mod's own, talked to in its own view (D52). There the mod
-  does instruct the model: each prompt the person types in that view carries
-  the thread's instructions beside it (`context`), a format for the answer, its
-  summary and an include/exclude verdict, which the mod strips from the view.
-  The person's text is unchanged. What can reach the main conversation is only
-  the summary: shown under the agent's reply, compiled into the suggestion, and
-  sent by the person. With Synaptik off, the agents are ordinary Claude Code
+  a fork agent of the mod's own, talked to in its own view (D52). The mod
+  instructs it once, in the prompt that starts it, and asks for its summary and
+  include/exclude verdict in a call of its own after each turn; nothing is added
+  to what the person types. What can reach the main conversation is only the
+  summary: shown under the agent's reply, compiled into the suggestion, and sent
+  by the person. With Synaptik off, the agents are ordinary Claude Code
   agents and the session is unaffected.
 - **Naming the mod is fine**, for example a slash command whose output the model
   reads.
@@ -60,9 +59,8 @@ breaks P1. An exception has to be a decision of its own that says so.
   agents are reworded and dropped.
 - **2026-12-09** — D51's exception goes (D52): a thread's agent's reports are
   consumed rather than reworded and dropped, so nothing in the main flow is held
-  or dropped. The prompts typed in the agent's view carry the thread's
-  instructions as `context`, which the person doesn't see: allowed because they
-  go to the mod's own agent, outside the main flow, as a fork's instructions do.
+  or dropped, and nothing is added to the person's prompts: the summary is
+  asked in a call of the mod's own.
 
 ---
 
