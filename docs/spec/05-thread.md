@@ -52,7 +52,7 @@ its prompt carrying the thread so far, which Synaptik keeps (below).
 
 ❯ why not memcached?                                       the person, in Claude Code's prompt box
 
-⏺ Memcached has no persistence, so a restart drops…        the agent's answer, its tags cut
+⏺ Memcached has no persistence, so a restart drops…        the agent's answer, as it wrote it
   ⎿  goes with your review:                                the latest reply's summary, dim, labelled by its fate
      Actions: Add a 5-minute TTL to each entry.
      Decisions: Keep Redis; memcached loses sessions on a restart.
@@ -68,18 +68,10 @@ an empty header or a cell past the last is `Column N`, an empty cell left out,
 an empty row `(empty row)`). ⚠️ Drawing that row is a `UserMessage` rewrite in
 the agent's view.
 
-**Each prompt the person submits in the view carries the thread's
-instructions** beside it, as `context` (`prompt.submit`), while one of
-Synaptik's thread agents is in view (the band's `view.agentId`): the block and
-which part, the summary rules (below), the switch's state, and the tags to end
-with, whatever the person asks about format. The prompt's text is unchanged. A
-prompt in any other view passes untouched. The instructions are in
-`src/prompts.ts`.
-
-**Every reply ends with its tags**, `<summary>…</summary>` and
-`<verdict>include|exclude</verdict>`. In the view they are cut
-(`AssistantMessage`, the text rewritten; the transcript keeps them). A reply
-without them is drawn as it is, and the summary stays as it was.
+**The agent just talks.** Its first prompt carries the block and which part,
+and, for an agent replacing a dropped one, the thread so far. Nothing asks it for
+a format, and nothing is added to what the person types in its view
+(`prompt.submit` isn't raised there). The prompts are in `src/prompts.ts`.
 
 **The latest reply's summary hangs under it**, dim, led by `⎿`, with its fate
 first: `goes with your review:` while the switch is on, `not sent · switch it on
@@ -89,7 +81,8 @@ empty summary while on reads `goes with your review: nothing yet`.
 **The band**, while a thread's view is open, holds `◂ back to the reply`
 (`$.ui.view({})`) and the include switch, under a line naming the thread and its
 turns. No switch until the thread has answered (#270). Its notes, beside it as
-in the review: `writing…` while a summary is being written on switch-on.
+in the review: `writing…` while a summary is being asked, after a turn or on
+switch-on.
 
 **Tools and permissions** are the agent's own, under the session's mode: its
 permission prompts are Claude Code's, wherever the person is. It may start
@@ -97,8 +90,18 @@ subagents of its own.
 
 ### Include / exclude
 
-**Each reply brings the thread's summary and a verdict**, written by the agent in
-the same turn: no second call.
+**After each of the agent's turns, Synaptik asks for the summary and a
+verdict**, apart from the agent: `$.model.complete({ from: { agentId }, prompt
+})`, one request after the agent's own conversation, served from its cache, with
+no tool and nothing in its view. The prompt carries the summary rules (below)
+and the switch's state, and asks for `<summary>…</summary>` and
+`<verdict>include|exclude</verdict>`. It takes a second or two (measured on
+2.1.340: 1.3–2.0 s, about 47k tokens read from the cache, a few hundred written).
+Meanwhile the band's note says `writing…`. It runs apart from the hook that
+hears the turn end, which passes the event on at once, and is cut after 30
+seconds (`signal`). One that fails, is cut, or is refused (an agent "past the 16
+that answered last", or silent since a compaction), leaves the last summary as
+it was.
 
 **The summary is written for its use**: the person's next prompt to the main
 conversation, under the block's quote. It comes in sections, each label once and
@@ -115,17 +118,12 @@ thread that only explained has an empty summary and `exclude`; switched on
 anyway, it gets a `Context:` section of a sentence or two.
 
 **The verdict is the switch's default**, until the person sets the switch; it
-never overrides them. When a verdict changes the switch, the reply says so in
-one sentence of its own ("I put this in your review so the main conversation
-runs the check."). Never when it stays as it was. Once the person sets it, the
-instructions carry its state: on, every reply's summary sends something; off,
-the summary may be empty.
+never overrides them. When a verdict changes the switch, the summary's label
+under the reply says so: `⎿  put in your review:` in place of `goes with your
+review:` for that reply alone. Once the person sets it, the summary's prompt
+carries its state: on, every summary sends something; off, it may be empty.
 
-**Switched on with no summary yet**, one is written at once with
-`$.model.complete({ from: { agentId }, prompt })`: one request after the agent's
-own conversation, served from its cache, with no tool and nothing in its view.
-⚠️ Refused for an agent "past the 16 that answered last" or silent since a
-compaction: then the summary waits for the next reply, and the note says so.
+**Switched on with no summary yet**, one is asked at once, the same way.
 
 Included, the summary goes into the compiled prompt in document order under its
 block's quote (§9). The mod never decides what matters: the model writes the
@@ -145,8 +143,8 @@ the review through the summary.
 **A thread is Synaptik's; its agent can be replaced.** Each thread is kept in
 `$.state` with `lasts: "transcript"`: its block or part, its agent's id, its
 switch and whether the person set it, its latest summary and verdict, and its
-conversation as text (the person's messages and the replies, less their tags),
-read from the agent's turns. A reload, a restart or a resume brings them back.
+conversation as text (the person's messages and the agent's replies), read from
+the agent's turns. A reload, a restart or a resume brings them back.
 The conversation text is what seeds a new agent when Claude Code has dropped the
 old one.
 
@@ -156,9 +154,9 @@ resumed session alike: the agent forks the conversation as it stands.
 **A new reply** discards the review's threads (D24) until #194 says how a thread
 outlives its reply; their agents stay in the agent list and `/tasks`.
 
-`/synaptik off`: the band and the view's drawing pass through, so the agent's
-tags show as written; prompts in its view carry no instructions. `on` brings it
-all back.
+`/synaptik off`: the band and the view's drawing pass through, and no summary
+is asked after a turn. `on` brings it all back, and asks for a summary of the
+turns missed.
 
 **Limits:**
 - The reply is out of sight while the agent's view is open: `◂ back` is one

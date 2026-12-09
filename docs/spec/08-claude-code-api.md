@@ -22,18 +22,17 @@ hooks (P3).
 | `session.start` | registers `/synaptik`, and picks up the last reply |
 | `session.end` | after `/resume` or `/clear`, picks up the reply of the session that follows |
 | `command.run` | answers `/synaptik` only; other commands aren't touched |
-| `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) brings its summary and verdict, and its turn's text, to the thread (D52) |
+| `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) keeps its turn's text for the thread and starts the request for its summary and verdict (`$.model.complete({ from })`), which runs apart from the hook: the event passes on at once (D52) |
 | `session.append` | keeps what the person types in a thread's agent's view for its thread (D52); every row passes on |
-| `prompt.submit` | adds a thread's instructions as `context` to a prompt typed in its agent's view (D52), the text unchanged; every other prompt passes untouched |
 | `agent.report` | consumes a thread's agent's reports, so the main conversation hears nothing of them (D52) |
-| `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (its first row as the block, its replies without their tags). It also notes which turn row is the newest, without changing it. |
+| `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (its first row as the block, the latest reply's summary under it). It also notes which turn row is the newest, without changing it. |
 | `ui.message` | receives clicks and keys from its own elements |
 | `ui.focus`, `ui.scroll`, `ui.close` | tracks focus in the band and the navigator, moves between blocks, and notices the navigator closing. It refuses focus only on its own hidden keys. |
 | `prompt.edit` | colours the ✓ ✗ ✎ glyphs in the box, proposes the suggestion again when you empty it, and moves a paste into a comment you have open. Typing there ends a review. |
 | `prompt.change` | proposes the suggestion again after a clear, an undo or a recalled entry, and puts the whole review in the box when you take the shortened one |
 
 `ui.render` draws on `AssistantMessage` (the reply, and in a thread's agent's
-view its replies without their tags and with the latest summary), `UserMessage`
+view the latest reply with its summary under it), `UserMessage`
 (a thread's agent's first row, as its block), `AbovePrompt` (the band), `Pane`
 (the classic navigator), `TurnDuration` (to reveal the end of a tall reply) and
 `AgentRow` (a thread's agent's label).
@@ -80,8 +79,9 @@ to block user-installed mods.
 | `onScreen` | fullscreen only; per reply piece, not per element |
 | `$.ui.view({ agentId })` | only from the person's own input: a press in the band or a pane, a command. A press in the reply is not theirs, a block's `Client` and a plain transcript `Button` alike (`not person-initiated`, 2.1.337, #272). An ended agent opens until Claude Code drops it, after a while: `no agent under that id` |
 | `agent.report` | `{ consumed }` keeps an agent's report from its parent: no notice, no turn, no dropped prompt (2.1.337, #272) |
-| `prompt.submit` in an agent's view | raised for a prompt typed there; `context` added on the way down reaches that agent, the text unchanged. The input doesn't name the agent: the view is the band's `view.agentId` (2.1.337, #272) |
-| `$.model.complete({ from: { agentId } })` | ⚠️ one request after that agent's conversation, from its cache, no tool; refused for an agent past the 16 that answered last or silent since a compaction (2.1.339 types, unprobed) |
+| `prompt.submit` in an agent's view | not raised for a prompt typed there: only the main prompt box's prompts are (2.1.340, #272). Nothing can be added to what the person sends an agent |
+| `$.model.complete({ from: { agentId } })` | one request after that agent's conversation, from its cache, no tool, nothing in its view: 1.3–2.0 s, ~47k tokens read and a few hundred written per call (2.1.340, #272). Refused for an agent past the 16 that answered last or silent since a compaction (types) |
+| A thread agent's cache after a break | after 13 min idle, with the main chat in use meanwhile, its next turn read the shared prefix (~43k) from the cache and wrote only its own part (~5k) (2.1.340, #272) |
 | A fork agent before the main conversation's first turn | starts and answers, on a fresh or resumed session (2.1.337, #272), where `$.model.fork` answers `nothing-to-fork` |
 | `$.model.fork` | resolves once, with the reply's `text` and `usage`: no partial text or thinking along the way (2.1.330 types); since 2.1.337 a `signal` cuts it, answering `aborted` (#267) |
 | Plugins' input after a Stop | refused until the person sends input: `the session was stopped and nobody has sent input since`. A Stop is Esc or Ctrl+C on a turn, or Ctrl+C at an idle prompt (`session.stop`); a thread's message doesn't clear it, being the mod's, not the session's. Claude Code's engine rule, behind the `tengu_plugin_input_refusal` flag, on by default (2.1.328, read from the binary). Seen on `$.agent.spawn` (#237); it holds plugins' input in general, so likely `$.session.send` too |

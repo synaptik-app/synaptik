@@ -70,20 +70,26 @@ the focus can't leave the reply's site for the band. So:
 line or row (D46) and the subject, not the block's first words alone, which a
 code block's lines and a table's rows share.
 
-**Each turn carries the thread's instructions.** While one of Synaptik's thread
-agents is in view (the band's `view.agentId`), a prompt the person submits gets
-them beside it as `context` (`prompt.submit`): the block, the summary rules, the
-switch's state, and the tags to end with. The person's text is unchanged, on
-screen and in the transcript. Given once, in the first prompt alone, they
-drifted: asked for "a single line", the agent dropped its tags. A hook that fails
-passes the prompt on without them: that turn has no summary, and the last one
-stands.
+**The agent just talks.** Its first prompt carries the block, which part, and
+the thread so far when it replaces a dropped agent; nothing asks it for a format,
+and nothing is added to what the person types in its view.
 
-**What a reply carries**, after its answer: `<summary>…</summary>` and
-`<verdict>include|exclude</verdict>`. In its view both are cut, and **the summary
-of the latest reply hangs under it**, dim, led by `⎿`, labelled by its fate:
+**The summary and verdict are asked after each of its turns**, apart from it:
+`$.model.complete({ from: { agentId }, prompt })`, one request after the agent's
+own conversation, served from its cache, with no tool and nothing in its view.
+The prompt carries the summary rules and the switch's state, and asks for
+`<summary>…</summary>` and `<verdict>include|exclude</verdict>`. Measured on
+2.1.340 (#272): 1.3–2.0 s, about 47k tokens read from the cache and a few
+hundred written per summary. The request runs apart from the hook that hears
+the turn end, which passes the event on at once, so no hook waits on it; one
+that doesn't answer within 30 seconds is cut (`signal`). A request that fails,
+or is cut, leaves the last summary as it was. While one runs, the band's note
+says `writing…`.
+
+**The summary of the latest reply hangs under it**, dim, led by `⎿`, labelled by its fate:
 `goes with your review:` while included, `not sent · switch it on to include`
-while off. Older replies drop theirs. The summary is written as the person's
+while off, and `put in your review:` for the reply whose verdict just switched it
+on. Older replies drop theirs. The summary is written as the person's
 instruction to the main conversation, in sections, each only when it has
 something: `Context:` first, when the Actions rest on what the main conversation
 never saw (what the agent found, ran or was told); `Actions:`, what is left to do;
@@ -93,12 +99,11 @@ it isn't done again. A thread that only explained has an empty summary and
 
 **The include switch is on the band** while the thread's view is open, beside
 `◂ back to the reply`, and shows only once the thread has answered (#270). The
-verdict sets it until the person touches it; from then on each turn's
-instructions carry the switch's state, and while it is on every summary sends
-something (a `Context:` line at least). Switched on with no
-summary yet, one is written at once with `$.model.complete({ from: { agentId },
-prompt })`: one cached request after the agent's own conversation, with no tool
-and nothing in its view.
+verdict sets it until the person touches it; from then on the summary's prompt
+carries the switch's state, and while it is on every summary sends something (a
+`Context:` line at least). Switched on with no summary yet, one is asked at once,
+the same way. With `/synaptik off`, no summary is asked after a turn; `on`
+asks one for the turns missed.
 
 **The block stays in sight**: its first row in the agent's view, the prompt that
 started it, is drawn dim as the pane drew its anchor (a row as a record, D46).
@@ -107,8 +112,8 @@ started it, is drawn dim as the pane drew its anchor (a row as a record, D46).
 (`agent.report` → `{ consumed }`): the main conversation gets no notice and starts
 no turn, and no prompt is dropped. What the agent did reaches it only in the
 thread's summary, which the person sends (D30). This replaces D51's rewording and
-dropping: nothing in the main flow is held or dropped any more. What the mod adds
-to its own agent's prompts stays outside the main flow (P1).
+dropping: nothing in the main flow is held or dropped any more, and nothing is
+added to the person's prompts (P1).
 
 **Its own replies aren't reviewed** on their own: its work reaches the
 review through the summary.
@@ -145,9 +150,18 @@ did (#195).
   good, which a mod can't delete.
 - Landing in the agent's view straight from the reply: refused, for a `Client`
   and a transcript `Button` alike.
-- The thread's instructions in the first prompt alone: they drift.
+- The agent writing its own summary and verdict, in tags at the end of each
+  reply: given once, in its first prompt, the format drifted ("a single line"
+  dropped the tags), and a prompt typed in an agent's view raises no
+  `prompt.submit`, so instructions can't ride along each turn.
 - Keeping the pane in the classic renderer: two implementations of threads, for
   a renderer that gets no new features.
+
+**Revisions**
+- **2026-12-09** — the summary and verdict are asked after each turn with
+  `$.model.complete({ from })`, not written by the agent in tags with
+  instructions added to each prompt: `prompt.submit` isn't raised in an agent's
+  view (#272).
 
 ---
 

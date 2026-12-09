@@ -65,11 +65,10 @@ their back, submits on its own, or holds a turn. No markers or identifiers in
 what is sent — they are noise. The agent knowing the mod exists is fine
 (`decisions/00-principles.md` P1, revised). Sending is a suggestion the person
 takes (`$.prompt.suggest`) and sends with `⏎`; the mod never submits (D30).
-A thread is the mod's own fork agent, talked to in its own view (D52): the
-prompts the person types there carry the thread's instructions beside them
-(`context`), their text unchanged, and its reports are consumed
-(`agent.report`), so the main conversation hears nothing of it but the summary
-the person sends.
+A thread is the mod's own fork agent, talked to in its own view (D52): its
+summary is asked in a call of the mod's own after each turn, nothing is added to
+what the person types, and its reports are consumed (`agent.report`), so the main
+conversation hears nothing of it but the summary the person sends.
 
 **The mod relays; it does not analyse.** It captures what the user meant and
 hands it over verbatim. It does not reconcile contradictory marks, decide what is
