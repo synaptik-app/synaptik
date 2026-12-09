@@ -56,7 +56,7 @@ jobs:
         # Pinned: a new Claude Code release cannot break CI without a deliberate
         # bump. The one version Synaptik supports and is tested on (README,
         # docs/spec/08-claude-code-api.md, D36).
-        claude-code: ['2.1.328']
+        claude-code: ['2.1.340']
     env:
       CLAUDE_CODE_VERSION: ${{ matrix.claude-code }}
       DISABLE_AUTOUPDATER: '1'

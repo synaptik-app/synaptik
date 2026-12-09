@@ -60,6 +60,10 @@ account on anyone's side.
   one (a package manager's, or pinned by a team) installs an earlier release,
   from the marketplace's history or its zip. Code for older versions goes with
   each raise.
+- **2026-12-09** — raised to 2.1.340 (#265), for what #272 and its neighbours
+  use: the engine's own state (the permission mode), `lasts: "transcript"`,
+  `$.model.fork`'s `signal`, `ui.key`, and 2.1.339's `$.model.complete({ from })`;
+  2.1.340 also fixes 2.1.339 turning some plugins off.
 
 ---
 

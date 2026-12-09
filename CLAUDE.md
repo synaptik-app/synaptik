@@ -117,7 +117,7 @@ installed version:
 hosts/claude-code/.claude-plugin/types/claude-code/index.d.ts
 ```
 
-Synaptik supports and tests one Claude Code version, **2.1.328**, pinned in CI (D36).
+Synaptik supports and tests one Claude Code version, **2.1.340**, pinned in CI (D36).
 Bumping it is a deliberate change: the CI matrix, the README and
 `docs/spec/08-claude-code-api.md`.
 
