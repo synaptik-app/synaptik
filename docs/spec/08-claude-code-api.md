@@ -192,7 +192,7 @@ the numbers are not decision numbers.
     the scrolling was decided against. The tall-reply middle is #64.
 17. **`$.fs.read` on 2.1.301** (D49, #208). It's in the types from 2.1.311, and
     the #155 spike read a plan file with it on 2.1.325. **Moot** (2026-11-19):
-    the oldest supported version is 2.1.328.
+    the oldest supported version is the one CI tests on (D36).
 
 ### Extension points noted
 
