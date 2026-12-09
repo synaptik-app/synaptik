@@ -1,7 +1,294 @@
 # Threads
 
+### D46 — A thread on a code line or table row
+**Status:** settled · added 2026-11-05
+
+Extends D43, D44 and D45. Stepped into a code block or table, `d` opens a thread
+on that part, keyed as its mark is (`3.5`). It is the block's thread's sibling,
+not part of it: a code block can hold a thread on line 4 and another on line 12,
+each with its own summary and switch.
+
+**The fork reads the whole block, and which part.** A line alone loses what it is
+in, so the prompt quotes the block and names the part as the review would
+(`line 4: "…"`). **The thread shows the part alone** (in the agent's view, its
+first row, D52), as Markdown that draws on its own: a code line in its block's fences (keeping its colours), a row as a record
+of its header's names and its cells (`Option: Redis`, one a line), drawn
+whole rather than cut at three rows. A one-row table drawn as a grid is laid
+out by the terminal's width, not the pane's, and wraps in a narrow pane; a
+record reads the same at any width (#233).
+
+**In the review** the summary nests under the line's reference, as a mark on the
+line does, and its block is quoted first for context (`spec/06-sending.md` §9). Clearing follows
+the marks: Backspace on the block takes out its own mark or included thread first,
+then its lines' marks and included threads, so nothing cleared is still sent.
+
+**Considered:** a range of lines (no way to select one yet); a thread on the
+block with the line quoted in the first message (the person would type what
+stepping in already said, and the margin couldn't show where it is).
+
+**Revisions**
+- **2026-11-05** — before, `d` on a line or row toasted "discuss works on whole
+  blocks for now".
+- **2026-11-23** — a row shows as a record, not a one-row table under its
+  header (#233).
+- **2026-12-09** — with D52, the part shows at the top of the agent's view, not in
+  a pane; each line or row has its own agent.
+
+---
+
+### D52 — A thread is its own fork agent, talked to in its view
+**Status:** settled · added 2026-12-09
+
+Replaces D14, D45 and D51 (#272). **Discussing a block starts an agent for it**,
+a fork subagent (`$.agent.spawn({ subagentType: 'fork' })`): it has the main
+conversation, its tools and the session's permission mode. **The person talks to
+it in its own view**, with Claude Code's prompt box, and Synaptik reads a summary
+and a verdict from each of its replies. There is no pane and no field of the
+mod's.
+
+**Why:** the pane imitated Claude Code inside a box: a field that couldn't grow,
+a queue, cancel, a spinner, and no sign of a permission prompt (#245, #240,
+#234, #253, #146). Work that needed tools took a second agent and a bridge to it
+(D51). The agent's view has all of that already, and keeps it as Claude Code
+improves it. If Synaptik fails, the agent is still an ordinary Claude Code agent.
+
+**Getting there.** Only the person's own press may switch the view
+(`$.ui.view`), and a press in the reply never counts as theirs: neither a block's
+`Client` nor a plain `Button` in the transcript (`not person-initiated`), and
+the focus can't leave the reply's site for the band. So:
+- **From the band** (its discuss, after `ctrl+x tab`), the press is the person's,
+  and they land in the agent's view at once.
+- **From the reply** (`d`, `❝`), the agent starts, and the band offers
+  `▸ open its thread` for the selected block. One `ctrl+x tab` and ⏎ opens it.
+- **With several threads**, the band offers the selected block's, with a count
+  (`· 3 threads`). The others are reached by selecting their block (marked `❝`),
+  from Claude Code's agent list, or from `/tasks`.
+- **One agent per block or part**: discussing a block that has a thread opens its
+  agent; it never starts a second.
+
+**Its label** says where and what: `❝ block 2 · retry: sync throws`, the block,
+line or row (D46) and the subject, not the block's first words alone, which a
+code block's lines and a table's rows share.
+
+**Each turn carries the thread's instructions.** While one of Synaptik's thread
+agents is in view (the band's `view.agentId`), a prompt the person submits gets
+them beside it as `context` (`prompt.submit`): the block, the summary rules, the
+switch's state, and the tags to end with. The person's text is unchanged, on
+screen and in the transcript. Given once, in the first prompt alone, they
+drifted: asked for "a single line", the agent dropped its tags. A hook that fails
+passes the prompt on without them: that turn has no summary, and the last one
+stands.
+
+**What a reply carries**, after its answer: `<summary>…</summary>` and
+`<verdict>include|exclude</verdict>`. In its view both are cut, and **the summary
+of the latest reply hangs under it**, dim, led by `⎿`, labelled by its fate:
+`goes with your review:` while included, `not sent · switch it on to include`
+while off. Older replies drop theirs. The summary keeps D45's sections
+(`Context:`, `Actions:`, `Decisions:`, `Open questions:`), written as the person's
+instruction to the main conversation. There is no `Subagent:` section: the thread
+is the agent, and says what it did in its own `Actions:` and `Context:`.
+
+**The include switch is on the band** while the thread's view is open, beside
+`◂ back to the reply`, and shows only once the thread has answered (#270). The
+verdict sets it until the person touches it, as in D45. Switched on with no
+summary yet, one is written at once with `$.model.complete({ from: { agentId },
+prompt })`: one cached request after the agent's own conversation, with no tool
+and nothing in its view.
+
+**The block stays in sight**: its first row in the agent's view, the prompt that
+started it, is drawn dim as the pane drew its anchor (a row as a record, D46).
+
+**Its results stay out of the main conversation.** Each report is consumed
+(`agent.report` → `{ consumed }`): the main conversation gets no notice and starts
+no turn, and no prompt is dropped. What the agent did reaches it only in the
+thread's summary, which the person sends (D30). This replaces D51's rewording and
+dropping, and P1 has no exception left.
+
+**Its own replies aren't reviewed** (D51's decision, kept): its work reaches the
+review through the summary.
+
+**The thread is Synaptik's; the agent can be replaced.** The thread (its block,
+agent id, switch, summary and its conversation as text) is kept in `$.state` with
+`lasts: "transcript"`, so a reload, a restart or a resume picks it up. Claude
+Code drops an ended agent after a while (`no agent under that id`), and its
+transcript can't be read then. Opening such a thread starts a new agent for the
+same block, its prompt carrying the thread so far.
+
+**Before the main conversation's first turn** a thread works, on a fresh or
+resumed session alike: an agent needs no request to replay, as `$.model.fork`
+did (#195).
+
+**Limits:**
+- The reply is out of sight while the agent's view is open: `◂ back` is one press.
+- Ended thread agents stay in `/tasks` for the session; no call removes them.
+- Fullscreen only: the band is the way in. The classic renderer has no threads.
+- How a thread outlives its reply in the review is #194's.
+
+**Rests on the spike on 2.1.337** (#272, branch `spike/thread-as-agent`) and
+2.1.339's `from`.
+
+**Considered:**
+- The pane (D45), kept for its reply in sight: it reproduces Claude Code's prompt
+  box, queue, cancel, spinner and permission waits, and needs a second agent for
+  tools.
+- A full-window pane (`placement: "full"`, 2.1.334): it goes full only when opened
+  from the prompt, never from the reply or the band, and hides the reply as well.
+- The main prompt as the thread's input, its submit taken from the main
+  conversation: P1, and one box with two destinations.
+- Claude Code's `/fork`: a separate session, kept for good, that a mod can't
+  delete (E1).
+- Landing in the agent's view straight from the reply: refused, for a `Client`
+  and a transcript `Button` alike.
+- The thread's instructions in the first prompt alone: they drift.
+- Keeping the pane in the classic renderer: two implementations of threads, for
+  a renderer that gets no new features.
+
+---
+
+
+## Extensions
+
+### E1 — Branched sub-sessions (was D16, D17)
+**Status:** dead · added by 2026-10-14
+
+A full Claude Code session split off from a thread with Synaptik loaded, for
+work that deserves a context of its own (#158).
+
+**Why it died:** Claude Code's own `/branch` already gives a session of its
+own, and a thread's tasks run in its agent, with tools, inside the session
+(D51). Synaptik has nothing to add to either.
+
+**Revisions**
+- **2026-11-20** — a thread no longer leads here: its tasks run in a subagent
+  inside the session.
+- **2026-11-23** — dead: `/branch` covers it, and D51 the thread's tools.
+
+---
+
+### E2 — A thread's tasks run in a subagent (was: promote a thread to a branched session)
+**Status:** superseded → D51 · added by 2026-10-14
+
+**A thread could hand its tasks to a fork subagent with tools**, started by the
+person when the thread's agent said they needed tools. The subagent reported at
+the end of every reply, and its report went into the suggestion beside the
+thread's summary, or in its place once it was done. Design and spikes: #158.
+
+**Replaced by D51:** the thread's agent steers the agent and answers its
+reports; `<to-agent>` goes out at once; only the thread's summary goes into
+the suggestion, with what the agent did in sections of its own; one
+`<report status>` tag, cut in the agent's view.
+
+**Revisions**
+- **2026-10-24** — the `branch` button, and both contexts carried (#106).
+- **2026-11-15** — a fork subagent, not a session (#158): Claude Code keeps
+  every session and a mod can't delete one.
+- **2026-11-20** — the thread's tasks, not the thread: the thread's agent marks
+  them, the person runs them; the report in the suggestion.
+- **2026-11-21** — superseded by D51: the thread steers its agent.
+
+---
+
+### E3 — Worktree isolation (was D19)
+**Status:** dead · added by 2026-10-14
+
+Branched sessions (E1) in git worktrees of their own, so one editing files
+wouldn't leave the main session's picture of them stale.
+
+**Why it died:** with E1. A thread's agent works in the session's own
+directory, and the files it changes reach the main conversation in the
+thread's summary (D51).
+
+**Revisions**
+- **2026-11-23** — dead, with E1.
+
+---
+
+### E4 — Summary-based merge between sessions (was D18)
+**Status:** dead · added by 2026-10-14
+
+A branched session's result (E1) brought back into the parent's review as an
+editable include/exclude row: a summary of its decisions, and a change
+manifest read from `git diff --stat` and its transcript (#159).
+
+**Why it died:** with E1. What a thread's agent did reaches the review in the
+thread's summary, under `Subagent:` (D51).
+
+**Revisions**
+- **2026-10-24** — merge back as a commit, into the parent's tray.
+- **2026-11-21** — under D51, the thread's summary carries what its agent did.
+- **2026-11-23** — dead, with E1.
+
+---
+
+### E18 — A thread opens with the person's likely first message
+**Status:** proposed · added 2026-12-01
+
+**When a thread opens, its fork writes the message the person is most likely to
+send first,** and the pane's field shows it dim. Tab takes it into the field and
+⏎ sends it, as the person's own message. Typing first drops it. An empty
+suggestion shows nothing, and the field keeps its placeholder. A thread that
+already has messages gets no suggestion.
+
+**Why:** the first message is often the obvious one: "run this", "why not
+Redis?", "is this safe on prod?". The cost is typing it. The suggestion predicts
+the person's message rather than prescribing an action, so it can be anything: a
+question, a doubt, or a request to do what the block proposes. The model picks
+it, and the person sees it and chooses whether to send it. Nothing is sent
+unless they take it and press ⏎ (P1), and the mod doesn't decide what to ask
+(P2). A request to run what the block proposes goes to the thread's agent like
+any other message, and its report comes back in the summary. That is the better
+UX E7's Run verb was after.
+
+**The fork's instructions:**
+
+> The person just opened a side thread on this block of your last reply and
+> hasn't typed yet. Write the message they're most likely to send first, as they
+> would write it: one line, in their voice, addressed to you. It can be a
+> question, a doubt, or a request to do what the block proposes. Don't answer
+> it, explain it, or quote the block. If no one message stands out, write
+> nothing.
+
+It returns the message in `<suggestion>` tags, and anything outside them is
+dropped. It is one more fork per thread opened. That fork reads the main
+conversation from the cache, as a thread does (D14), so it costs about the block
+and one line.
+
+**Open questions** (⚠️ unverified against the API):
+- **Dim text: yes.** `Input`'s `placeholder` is drawn dim in an empty field, so
+  the suggestion can stand in for `ask about this block`, and typing drops it.
+- **Tab to take: not built in.** `Input` has no key handler. In a `Pane`, Tab
+  moves the focus ring, and `ui.focus` fires first. A `ui.focus` hook could keep
+  the ring on the empty field and put the suggestion in it as its `value`, the
+  way a queued message is put back (a new `inputSeq`). But `ui.focus` doesn't
+  say which key moved the ring, so Down, or a click off the empty field, would
+  take it too. And Tab no longer reaches the switch from an empty field until
+  the suggestion is taken or typed over.
+- **Arrival:** the suggestion lands a second or two after the pane opens. If the
+  person has typed by then, it is dropped.
+
+**Considered:** a menu of set actions on the thread (`run it`, `explain`):
+another set of buttons, and it prescribes the action instead of predicting the
+message.
+
+**Revisions**
+- **2026-12-09** — with D52 there is no field of the mod's: the person writes in
+  Claude Code's prompt box, in the agent's view. The likely first message would
+  be a suggestion there (`$.prompt.suggest`, taken with the person's own keys as
+  D30's is), written by a `$.model.complete({ from })` over the main
+  conversation. The open questions above are moot; whether a suggestion shows
+  in an agent's view is the new one.
+
+---
+
+## Superseded
+
 ### D14 — Thread isolation via `$.model.fork`
-**Status:** settled · added by 2026-10-14
+**Status:** superseded → D52 · added by 2026-10-14
+
+**Replaced by D52** (2026-12-09): a thread is a fork agent of its own, talked to
+in its view, not a `$.model.fork` per message. What D14 kept holds there:
+nothing from a thread reaches the main conversation except its summary, sent by
+the person.
 
 **A thread is a `$.model.fork`,** a separate model call whose request and reply
 never enter the main conversation's message list, so crosstalk is impossible by
@@ -25,11 +312,17 @@ reads the main conversation from the cache, so a thread costs about its own text
   (D45).
 - **2026-11-10** — states the fork's instructions; "a thread never calls
   `$.prompt.submit`" dropped, since the mod never submits.
+- **2026-12-09** — superseded by D52 (#272).
 
 ---
 
 ### D45 — Threads in a pane of their own, one per block
-**Status:** settled · added 2026-11-02
+**Status:** superseded → D52 · added 2026-11-02
+
+**Replaced by D52** (2026-12-09): no pane and no field; the person talks to the
+thread's agent in its view, with Claude Code's prompt box. Carried over: the
+summary's sections, its verdict setting the switch until the person touches it,
+the summary hung under `⎿`.
 
 **A thread gets its own pane, one per block** (#106). It places D14's threads after
 D41: a fullscreen review happens in the reply and the navigator is classic-only,
@@ -108,45 +401,17 @@ rewritten by asking the thread.
   second fork answered without the first answer, and the last to land wrote
   the summary alone.
 - **2026-12-02** — an editor for the summary in the pane considered and left out.
-
----
-
-### D46 — A thread on a code line or table row
-**Status:** settled · added 2026-11-05
-
-Extends D43, D44 and D45. Stepped into a code block or table, `d` opens a thread
-on that part, keyed as its mark is (`3.5`). It is the block's thread's sibling,
-not part of it: a code block can hold a thread on line 4 and another on line 12,
-each with its own summary and switch.
-
-**The fork reads the whole block, and which part.** A line alone loses what it is
-in, so the prompt quotes the block and names the part as the review would
-(`line 4: "…"`). **The pane shows the part alone**, as Markdown that draws on its
-own: a code line in its block's fences (keeping its colours), a row as a record
-of its header's names and its cells (`Option: Redis`, one a line), drawn
-whole rather than cut at three rows. A one-row table drawn as a grid is laid
-out by the terminal's width, not the pane's, and wraps in a narrow pane; a
-record reads the same at any width (#233).
-
-**In the review** the summary nests under the line's reference, as a mark on the
-line does, and its block is quoted first for context (`spec/06-sending.md` §9). Clearing follows
-the marks: Backspace on the block takes out its own mark or included thread first,
-then its lines' marks and included threads, so nothing cleared is still sent.
-
-**Considered:** a range of lines (no way to select one yet); a thread on the
-block with the line quoted in the first message (the person would type what
-stepping in already said, and the margin couldn't show where it is).
-
-**Revisions**
-- **2026-11-05** — before, `d` on a line or row toasted "discuss works on whole
-  blocks for now".
-- **2026-11-23** — a row shows as a record, not a one-row table under its
-  header (#233).
+- **2026-12-09** — superseded by D52 (#272).
 
 ---
 
 ### D51 — A thread's tasks run in its agent
-**Status:** settled · added 2026-11-21
+**Status:** superseded → D52 · added 2026-11-21
+
+**Replaced by D52** (2026-12-09): the thread is the agent, so there is no second
+agent, no start question, no `<to-agent>` and no report tag. Its reports are
+consumed (`agent.report`) instead of reworded and dropped. Carried over: its own
+replies aren't reviewed.
 
 Replaces E2 (#158). **A thread can hand its tasks to an agent of its own**, a
 fork subagent with tools, when the thread's agent says they need them. The
@@ -356,136 +621,9 @@ arrives keeps running, and its result joins no review (#194). Fullscreen only.
   once, any other mode asks (`start` / `not now`), the mode read from Claude
   Code's settings hooks (#225). Before: offered, then started on the person's
   words.
+- **2026-12-09** — superseded by D52 (#272).
 
 ---
-
-## Extensions
-
-### E1 — Branched sub-sessions (was D16, D17)
-**Status:** dead · added by 2026-10-14
-
-A full Claude Code session split off from a thread with Synaptik loaded, for
-work that deserves a context of its own (#158).
-
-**Why it died:** Claude Code's own `/branch` already gives a session of its
-own, and a thread's tasks run in its agent, with tools, inside the session
-(D51). Synaptik has nothing to add to either.
-
-**Revisions**
-- **2026-11-20** — a thread no longer leads here: its tasks run in a subagent
-  inside the session.
-- **2026-11-23** — dead: `/branch` covers it, and D51 the thread's tools.
-
----
-
-### E2 — A thread's tasks run in a subagent (was: promote a thread to a branched session)
-**Status:** superseded → D51 · added by 2026-10-14
-
-**A thread could hand its tasks to a fork subagent with tools**, started by the
-person when the thread's agent said they needed tools. The subagent reported at
-the end of every reply, and its report went into the suggestion beside the
-thread's summary, or in its place once it was done. Design and spikes: #158.
-
-**Replaced by D51:** the thread's agent steers the agent and answers its
-reports; `<to-agent>` goes out at once; only the thread's summary goes into
-the suggestion, with what the agent did in sections of its own; one
-`<report status>` tag, cut in the agent's view.
-
-**Revisions**
-- **2026-10-24** — the `branch` button, and both contexts carried (#106).
-- **2026-11-15** — a fork subagent, not a session (#158): Claude Code keeps
-  every session and a mod can't delete one.
-- **2026-11-20** — the thread's tasks, not the thread: the thread's agent marks
-  them, the person runs them; the report in the suggestion.
-- **2026-11-21** — superseded by D51: the thread steers its agent.
-
----
-
-### E3 — Worktree isolation (was D19)
-**Status:** dead · added by 2026-10-14
-
-Branched sessions (E1) in git worktrees of their own, so one editing files
-wouldn't leave the main session's picture of them stale.
-
-**Why it died:** with E1. A thread's agent works in the session's own
-directory, and the files it changes reach the main conversation in the
-thread's summary (D51).
-
-**Revisions**
-- **2026-11-23** — dead, with E1.
-
----
-
-### E4 — Summary-based merge between sessions (was D18)
-**Status:** dead · added by 2026-10-14
-
-A branched session's result (E1) brought back into the parent's review as an
-editable include/exclude row: a summary of its decisions, and a change
-manifest read from `git diff --stat` and its transcript (#159).
-
-**Why it died:** with E1. What a thread's agent did reaches the review in the
-thread's summary, under `Subagent:` (D51).
-
-**Revisions**
-- **2026-10-24** — merge back as a commit, into the parent's tray.
-- **2026-11-21** — under D51, the thread's summary carries what its agent did.
-- **2026-11-23** — dead, with E1.
-
----
-
-### E18 — A thread opens with the person's likely first message
-**Status:** proposed · added 2026-12-01
-
-**When a thread opens, its fork writes the message the person is most likely to
-send first,** and the pane's field shows it dim. Tab takes it into the field and
-⏎ sends it, as the person's own message. Typing first drops it. An empty
-suggestion shows nothing, and the field keeps its placeholder. A thread that
-already has messages gets no suggestion.
-
-**Why:** the first message is often the obvious one: "run this", "why not
-Redis?", "is this safe on prod?". The cost is typing it. The suggestion predicts
-the person's message rather than prescribing an action, so it can be anything: a
-question, a doubt, or a request to do what the block proposes. The model picks
-it, and the person sees it and chooses whether to send it. Nothing is sent
-unless they take it and press ⏎ (P1), and the mod doesn't decide what to ask
-(P2). A request to run what the block proposes goes to the thread's agent like
-any other message, and its report comes back in the summary. That is the better
-UX E7's Run verb was after.
-
-**The fork's instructions:**
-
-> The person just opened a side thread on this block of your last reply and
-> hasn't typed yet. Write the message they're most likely to send first, as they
-> would write it: one line, in their voice, addressed to you. It can be a
-> question, a doubt, or a request to do what the block proposes. Don't answer
-> it, explain it, or quote the block. If no one message stands out, write
-> nothing.
-
-It returns the message in `<suggestion>` tags, and anything outside them is
-dropped. It is one more fork per thread opened. That fork reads the main
-conversation from the cache, as a thread does (D14), so it costs about the block
-and one line.
-
-**Open questions** (⚠️ unverified against the API):
-- **Dim text: yes.** `Input`'s `placeholder` is drawn dim in an empty field, so
-  the suggestion can stand in for `ask about this block`, and typing drops it.
-- **Tab to take: not built in.** `Input` has no key handler. In a `Pane`, Tab
-  moves the focus ring, and `ui.focus` fires first. A `ui.focus` hook could keep
-  the ring on the empty field and put the suggestion in it as its `value`, the
-  way a queued message is put back (a new `inputSeq`). But `ui.focus` doesn't
-  say which key moved the ring, so Down, or a click off the empty field, would
-  take it too. And Tab no longer reaches the switch from an empty field until
-  the suggestion is taken or typed over.
-- **Arrival:** the suggestion lands a second or two after the pane opens. If the
-  person has typed by then, it is dropped.
-
-**Considered:** a menu of set actions on the thread (`run it`, `explain`):
-another set of buttons, and it prescribes the action instead of predicting the
-message.
-
----
-
-## Superseded
 
 ### D15 — Escalation ladder
 **Status:** dead · added by 2026-10-14

@@ -65,10 +65,11 @@ their back, submits on its own, or holds a turn. No markers or identifiers in
 what is sent — they are noise. The agent knowing the mod exists is fine
 (`decisions/00-principles.md` P1, revised). Sending is a suggestion the person
 takes (`$.prompt.suggest`) and sends with `⏎`; the mod never submits (D30).
-A thread's agent is the mod's own, as a thread's fork is: what the thread
-sends it stays outside the main flow. The one exception: Claude Code's notices
-about Synaptik's own agents are reworded without their result and dropped, so
-they start no turn (D51).
+A thread is the mod's own fork agent, talked to in its own view (D52): the
+prompts the person types there carry the thread's instructions beside them
+(`context`), their text unchanged, and its reports are consumed
+(`agent.report`), so the main conversation hears nothing of it but the summary
+the person sends.
 
 **The mod relays; it does not analyse.** It captures what the user meant and
 hands it over verbatim. It does not reconcile contradictory marks, decide what is
@@ -79,7 +80,9 @@ worth sending, or infer intent. The agent interprets.
 failure must leave plain Claude Code rendering — never a half-drawn transcript.
 
 **Hold no state the conversation depends on.** Blocks are derived at render time;
-nothing is written into the conversation. Disabling mid-flow costs only the tray.
+the tray lives in memory. Threads are kept with the conversation (`lasts:
+"transcript"`, a notice with no text the model never reads), so a resume brings
+them back (D23, D52). Disabling mid-flow costs only the review in progress.
 
 **No tool hooks.** The mod reads what the transcript already holds and never
 gates, modifies or executes a tool call. See `decisions/00-principles.md` P3.

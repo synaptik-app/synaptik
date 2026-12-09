@@ -27,23 +27,21 @@ model for anything, and does not teach it any protocol.
 - **The main conversation's instructions stay untouched.** No system prompt
   sections and no tool hooks: the session works the same with or without the
   mod.
-- **The mod's own model calls are outside the flow.** A thread is a fork, a
-  separate call that never enters the main conversation (D14). There the mod
-  does instruct the model, with a format for the answer, its summary and an
-  include/exclude verdict, which the mod strips. What can reach the main
-  conversation is only the summary: shown under the thread's switch, compiled
-  into the suggestion, and sent by the person. With Synaptik off, threads are
-  gone and the session is unaffected.
+- **The mod's own agents and model calls are outside the flow.** A thread is
+  a fork agent of the mod's own, talked to in its own view (D52). There the mod
+  does instruct the model: each prompt the person types in that view carries
+  the thread's instructions beside it (`context`), a format for the answer, its
+  summary and an include/exclude verdict, which the mod strips from the view.
+  The person's text is unchanged. What can reach the main conversation is only
+  the summary: shown under the agent's reply, compiled into the suggestion, and
+  sent by the person. With Synaptik off, the agents are ordinary Claude Code
+  agents and the session is unaffected.
 - **Naming the mod is fine**, for example a slash command whose output the model
   reads.
-- **The one exception is D51's:** a thread's agent is the mod's own, and Claude
-  Code's notices about it, which would carry its result into the main
-  conversation and start a turn there, are reworded without the result (the
-  wrapper and task id kept) and dropped. What the agent did reaches the main
-  conversation only in the thread's summary, which the person sends.
-- **The thread's agent is the mod's own**, as a thread's fork is: what the
-  thread sends it (`<to-agent>`) stays outside the main flow, so it needs no
-  press of its own (D51).
+- **A thread's agent reports to no one.** Its reports are consumed
+  (`agent.report`), so the main conversation gets no notice and starts no turn,
+  and no prompt is dropped. What the agent did reaches the main conversation
+  only in the thread's summary, which the person sends.
 
 **The test for anything new:** does it put something into the flow that the
 person didn't see and choose, or block, rewrite or hold the flow? If so, it
@@ -60,6 +58,9 @@ breaks P1. An exception has to be a decision of its own that says so.
   instructed, and only what the person sees and sends reaches the main flow.
 - **2026-11-21** — one exception, D51: Claude Code's notices about the mod's own
   agents are reworded and dropped.
+- **2026-12-09** — no exception left (D52): a thread's agent's reports are
+  consumed, and the prompts typed in its view carry the thread's instructions
+  as `context`, the person's text unchanged.
 
 ---
 
@@ -140,10 +141,12 @@ or exceeds its 10-second budget is skipped — so a failed hook must degrade to
 returning `next(e)` on each registration is where this lives.
 
 **The mod holds no state the conversation depends on.** Blocks are derived at
-render time (D5) and nothing is written into the conversation; the review — the
-tray and its threads — lives in memory. So disabling mid-flow costs only the
-review in progress, and re-enabling re-parses whatever reply is current: nothing
-to migrate, nothing to recover. **Any new feature that stores something must keep
+render time (D5). The tray lives in memory. Threads (D52) are kept with the
+conversation (`$.state`, `lasts: "transcript"`), which Claude Code stores as a
+notice with no text, once per turn: the model reads nothing of it, and a resume
+brings the threads back. So disabling mid-flow costs only the review in
+progress, the threads' agents stay ordinary agents, and re-enabling re-parses
+whatever reply is current. **Any new feature that stores something must keep
 this true.**
 
 With no tool hooks (P3), the mod cannot interfere with the agent's work at all:
@@ -160,6 +163,9 @@ it draws, and it suggests into the prompt box.
 **Revisions**
 - **2026-11-10** — rewritten to stand on its own: the review in progress, threads
   included, is what disabling costs; the reference to a proposal dropped.
+- **2026-12-09** — threads are kept with the conversation (`lasts`), a notice
+  with no text, so they outlive a reload or resume (D52). Before, nothing at all
+  was written into the conversation.
 
 ---
 
