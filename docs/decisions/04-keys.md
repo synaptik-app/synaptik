@@ -38,7 +38,7 @@ One command, its subcommands as arguments:
 |---|---|
 | `/synaptik` | classic: opens the navigator — also when Claude Code held it back on a narrow terminal (#20). Fullscreen: says how to start a review |
 | `/synaptik help` | lists the commands and what each does |
-| `/synaptik on` / `off` | the kill switch, **this session only**. Off closes the threads but keeps them; on brings them back with `d`. Disabling the mod for good is `/plugin` |
+| `/synaptik on` / `off` | the kill switch, **this session only**. Off lets the reply, the band and a thread's agent view draw as vanilla, and adds no instructions to prompts in that view; the threads are kept, their agents stay ordinary agents, and on brings it all back. Disabling the mod for good is `/plugin` |
 | `/synaptik log` | what the hooks observed, for bug reports |
 
 **Why a bare `/synaptik` opens rather than toggles:** a bare command that switches
@@ -48,10 +48,12 @@ typing the mod's name most likely wants. `on`/`off` are explicit.
 **Considered: `/synaptik` starting the review in fullscreen.** A command can't hand
 the keyboard to the band or to a `Client` (`$.ui.focus` is denied; only a click
 focuses a `Client`); only a pane opened with focus could take it, and fullscreen
-has no panes besides threads (D41). So there it names the two ways in.
+has no pane of Synaptik's (D41, D52). So there it names the two ways in.
 
 **Revisions**
 - **2026-10-27** — fullscreen has no navigator (D41): there it points to the review.
+- **2026-12-09** — threads are agents in their own view (D52): off no longer
+  closes thread panes, and fullscreen has no pane at all.
 - **2026-10-31** — `/synaptik config` (the key setup) removed.
 
 ---

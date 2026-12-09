@@ -3,7 +3,7 @@
 ### D46 — A thread on a code line or table row
 **Status:** settled · added 2026-11-05
 
-Extends D43, D44 and D45. Stepped into a code block or table, `d` opens a thread
+Extends D43, D44 and D52. Stepped into a code block or table, `d` opens a thread
 on that part, keyed as its mark is (`3.5`). It is the block's thread's sibling,
 not part of it: a code block can hold a thread on line 4 and another on line 12,
 each with its own summary and switch.
@@ -83,14 +83,19 @@ stands.
 `<verdict>include|exclude</verdict>`. In its view both are cut, and **the summary
 of the latest reply hangs under it**, dim, led by `⎿`, labelled by its fate:
 `goes with your review:` while included, `not sent · switch it on to include`
-while off. Older replies drop theirs. The summary keeps D45's sections
-(`Context:`, `Actions:`, `Decisions:`, `Open questions:`), written as the person's
-instruction to the main conversation. There is no `Subagent:` section: the thread
-is the agent, and says what it did in its own `Actions:` and `Context:`.
+while off. Older replies drop theirs. The summary is written as the person's
+instruction to the main conversation, in sections, each only when it has
+something: `Context:` first, when the Actions rest on what the main conversation
+never saw (what the agent found, ran or was told); `Actions:`, what is left to do;
+`Decisions:`; `Open questions:`. What the agent already did goes in `Context:`, so
+it isn't done again. A thread that only explained has an empty summary and
+`exclude`.
 
 **The include switch is on the band** while the thread's view is open, beside
 `◂ back to the reply`, and shows only once the thread has answered (#270). The
-verdict sets it until the person touches it, as in D45. Switched on with no
+verdict sets it until the person touches it; from then on each turn's
+instructions carry the switch's state, and while it is on every summary sends
+something (a `Context:` line at least). Switched on with no
 summary yet, one is written at once with `$.model.complete({ from: { agentId },
 prompt })`: one cached request after the agent's own conversation, with no tool
 and nothing in its view.
@@ -102,9 +107,10 @@ started it, is drawn dim as the pane drew its anchor (a row as a record, D46).
 (`agent.report` → `{ consumed }`): the main conversation gets no notice and starts
 no turn, and no prompt is dropped. What the agent did reaches it only in the
 thread's summary, which the person sends (D30). This replaces D51's rewording and
-dropping, and P1 has no exception left.
+dropping: nothing in the main flow is held or dropped any more. What the mod adds
+to its own agent's prompts stays outside the main flow (P1).
 
-**Its own replies aren't reviewed** (D51's decision, kept): its work reaches the
+**Its own replies aren't reviewed** on their own: its work reaches the
 review through the summary.
 
 **The thread is Synaptik's; the agent can be replaced.** The thread (its block,
@@ -135,8 +141,8 @@ did (#195).
   from the prompt, never from the reply or the band, and hides the reply as well.
 - The main prompt as the thread's input, its submit taken from the main
   conversation: P1, and one box with two destinations.
-- Claude Code's `/fork`: a separate session, kept for good, that a mod can't
-  delete (E1).
+- Claude Code's `/fork`: a separate session, listed in `--resume` and kept for
+  good, which a mod can't delete.
 - Landing in the agent's view straight from the reply: refused, for a `Client`
   and a transcript `Button` alike.
 - The thread's instructions in the first prompt alone: they drift.

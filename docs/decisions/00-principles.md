@@ -58,9 +58,11 @@ breaks P1. An exception has to be a decision of its own that says so.
   instructed, and only what the person sees and sends reaches the main flow.
 - **2026-11-21** — one exception, D51: Claude Code's notices about the mod's own
   agents are reworded and dropped.
-- **2026-12-09** — no exception left (D52): a thread's agent's reports are
-  consumed, and the prompts typed in its view carry the thread's instructions
-  as `context`, the person's text unchanged.
+- **2026-12-09** — D51's exception goes (D52): a thread's agent's reports are
+  consumed rather than reworded and dropped, so nothing in the main flow is held
+  or dropped. The prompts typed in the agent's view carry the thread's
+  instructions as `context`, which the person doesn't see: allowed because they
+  go to the mod's own agent, outside the main flow, as a fork's instructions do.
 
 ---
 

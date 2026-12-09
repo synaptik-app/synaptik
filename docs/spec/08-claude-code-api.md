@@ -101,7 +101,7 @@ Answered by the spike on 2026-10-15, against the installed types, unless dated.
 | # | Question | Answer |
 |---|---|---|
 | Q3 | Does `ui.press` see raw arrow keys? | **No.** Keys reach a mod only through a linear focus ring, or a `Client` that was clicked; ↑/↓ apart from ←/→ needs a pane's scroll (D20, D31). |
-| Q6 | `$.model.fork` signature and context | One tool-less question over the session's own transcript, same model and system prompt, cached. Forks run in parallel; a thread costs about its own text (2.1.309, D45). |
+| Q6 | `$.model.fork` signature and context | One tool-less question over the session's own transcript, same model and system prompt, cached. Forks run in parallel; a thread costs about its own text (2.1.309, D45; D14 and D45 since superseded by D52). |
 | Q8 | The hook framework in depth | `on(event, matcher, hook)`, `.catch` for fail-to-vanilla, render hooks may not write state but may `$.ui.invalidate`, `$.state` contracts in `types/`. Chain order among mods follows load order (tested, D33). |
 | Q10 | Can the `AssistantMessage` hook match Claude Code's markdown? | **Yes.** Compared on and off construct by construct (lists, nesting, table, code, blockquote): identical once the mod draws no column of its own and keeps the top margin. A `Box` background around `Markdown` paints behind the text. |
 | Q11 | Is `prompt.suggest` a separate layer beside typed text? | **No** — it shows only in an empty box. Turned out not to matter (D30). |
