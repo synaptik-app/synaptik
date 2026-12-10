@@ -38,7 +38,7 @@ When the person asks to run a test — "run the rendering test", "run split",
 | comments | `fixtures/comments.md` — commenting in detail: editing, several lines, reopening, clearing, pasting; fullscreen |
 | code | `fixtures/code.md` — stepping into code blocks: colours, margins, marks on lines; fullscreen |
 | tables | `fixtures/tables.md` — stepping into tables: rows, wrapped rows, a table drawn as a list; fullscreen |
-| threads | `fixtures/threads.md` — the thread pane: opening, its field, several threads, lines and rows; fullscreen |
+| threads | `fixtures/threads.md` — a thread's agent: opening it, its view and the band, several threads, lines and rows, tools, off and on, a resume; fullscreen |
 | summaries | `fixtures/summaries.md` — what a thread's summary says, and the include switch; fullscreen |
 | agents | `fixtures/agents.md` — a thread's agent: asking for it, steering it, its reports and its view; fullscreen |
 | nesting | `fixtures/nesting.md` — which Markdown makes which block, and how nested blocks compile |
