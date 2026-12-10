@@ -1,6 +1,6 @@
 ## Threads test
 
-Discussing a block in a thread (`d`): the pane, its field, several threads at once, and threads on a code line or table row. What the summaries say is the summaries test. Fullscreen (`/tui fullscreen`), at least 144 columns. A thread takes the keyboard, and the review lets go; `Esc` on the pane gives the keyboard to the prompt box. So before clicking a block after a thread, click **the hint**: the band's "click here to review the reply".
+Discussing a block (D52): discuss starts the block's own agent, which you talk to in its view, with Claude Code's own prompt box. The band takes you there and back, and holds the include switch. What the summaries say is the summaries test. Fullscreen (`/tui fullscreen`). Only a press on the band can switch views, so a discuss from the reply leaves the band offering the thread. Before clicking a block after a thread, click **the hint**: the band's "click here to review the reply".
 
 For the session store, use Redis with a 5-minute TTL on every entry, keyed by user id.
 
@@ -23,78 +23,59 @@ Next, I'll add the rate limiter to the login endpoint and run `npm test` once it
 
 Each step says what to **do**, then what to **expect**. Mark each expectation: ✓ if you saw it, ✗ with a comment if not. Marks on the reply above are part of the test, not results.
 
-**One thread**
+**Opening a thread**
 
 1. **Do:** click the band's "click here to review the reply", then click the Redis paragraph, press `d`
-   - **Expect:** a pane opens beside the transcript, titled `❝ "For the session store…"`, with the paragraph dim at its top
-   - **Expect:** the keyboard is in the pane's field, and the review let go: the band no longer says "Block N of M"
-   - **Expect:** no include switch under the field yet: the thread has nothing to include
-2. **Do:** type `why Redis?`, press `⏎`
-   - **Expect:** your message, `⠋ Thinking… · 1s` with its spinner turning, then the answer, and the pane scrolled so the field shows
-   - **Expect:** with the answer, `○ include in review` under the field
-3. **Do:** type `first line`, then `\` and `⏎`, then `second line`, press `⏎`
-   - **Expect:** `\` then `⏎` is a new line in the field, and the message is sent with both lines
-4. **Do:** press `↓`, then `↑`
-   - **Expect:** `↓` moves to the include switch, `↑` back to the field
-5. **Do:** press `Esc`
-   - **Expect:** the pane closes, and the paragraph has ❝ in its margin if the switch was on; none if it was off
-6. **Do:** click the band's "click here to review the reply"
-   - **Expect:** the review resumes: the band says "Block N of M" again
-7. **Do:** click the Redis paragraph, press `d`
-   - **Expect:** the thread opens again with its messages
+   - **Expect:** no pane opens; the band's last lines offer `▸ open its thread`
+   - **Expect:** Claude Code's agent list has a new agent, `❝ block 1 · For the session store, use…`
+2. **Do:** press `ctrl+x tab`, then `⏎`
+   - **Expect:** the view switches to the agent's: its first row is the Redis paragraph, dim, after `❝`, and the agent's reply is one short line saying it's ready
+   - **Expect:** the band reads `Synaptik ❝ block 1 · …` with `[ ◂ back ]`, and no include switch yet
+3. **Do:** in the prompt box, type `why not memcached?`, press `⏎`
+   - **Expect:** the agent answers in its view, as any agent does
+   - **Expect:** a moment later, under the answer, a dim `⎿` line: `put in your review:` and the summary, or `not sent · switch it on to include`
+   - **Expect:** the band shows the include switch, with `writing…` beside it while the summary is asked
+4. **Do:** type a long message with a few `\` then `⏎` new lines, don't send it
+   - **Expect:** the prompt box grows with it, and a long one shows Claude Code's `↑ N more` line; then clear it
+5. **Do:** press `◂ back` on the band
+   - **Expect:** the main view is back, and the Redis paragraph has ❝ in its margin if the switch is on; none if it's off
+   - **Expect:** the main conversation shows nothing of the thread: no notice, no new turn
 
-**Several threads**
+**From the band, and again**
 
-8. **Do:** send a question, then at once press `Esc`, click the hint, click the table, press `d`, and send another
-   - **Expect:** both answer, each in its own pane, as tabs
-9. **Do:** with the table's tab in front, press `Esc`, click the hint, click the Redis paragraph and press `d`
-   - **Expect:** the Redis thread comes to the front
+6. **Do:** click the hint, click the code block, press `ctrl+x tab`, then `d`
+   - **Expect:** straight into a new agent's view, for the code block: `❝ block 2 · …` in the agent list
+7. **Do:** press `◂ back`, click the hint, click the Redis paragraph, press `d`
+   - **Expect:** no new agent in the list; the band offers `▸ open its thread · 2 threads`
+8. **Do:** press `ctrl+x tab`, then `⏎`
+   - **Expect:** the same Redis agent, with the earlier conversation in it
 
 **Lines and rows**
 
-10. **Do:** press `Esc`, click the hint, click the code block, press `s`, `↓` to the `return` line, press `d`
-    - **Expect:** the pane's title and the anchor at its top are that line alone, coloured as code
-    - **Expect:** after `Esc`, with the switch on, the line's margin shows ❝ and the block's ✸; with it off, neither
-11. **Do:** press `Esc`, click the hint, click the code block, then `d` on the whole block
-    - **Expect:** a different thread opens, about the whole block
-12. **Do:** press `Esc`, click the hint, click the table, `s`, `↓` to the Postgres row, press `d`
-    - **Expect:** the pane shows that row alone, as a record: `Option: Postgres`, `Latency: medium`, `Durability: full`, a line each
+9. **Do:** back to the reply; click the hint, click the code block, press `s`, `↓`, `d`, then `ctrl+x tab` and `⏎`
+   - **Expect:** an agent labelled `❝ block 2 line 2 · …`, its first row the line alone, in the block's fences
+10. **Do:** back; click the hint, click the table, press `s`, `↓`, `d`, then `ctrl+x tab` and `⏎`
+    - **Expect:** an agent labelled `❝ block 3 row 2 · …`, its first row the row as a record: `Option: Postgres`, `Latency: medium`, `Durability: full`, one a line
 
-**Leaving**
+**Tools and permissions**
 
-13. **Do:** switch a thread on with its include switch, `Esc`, click the hint, click its block, press `Backspace`
-    - **Expect:** the thread's switch is off when you open it again, and its messages are kept
-14. **Do:** run `/synaptik off`, then `/synaptik on`, click the hint, then `d` on a block with a thread
-    - **Expect:** off closes every thread pane; `d` opens the thread again, messages and all
-15. **Do:** narrow the terminal below 144 columns, click the hint, click a block, press `d`
-    - **Expect:** a toast says to use the band; `ctrl+x tab`, then `d`, opens the thread above the prompt
-16. **Do:** widen it again, and send any prompt to the agent
-    - **Expect:** with the new reply, the old threads' panes close, and its blocks have no ❝
+11. **Do:** in the default mode (Shift+Tab until the footer names no mode), open the Redis thread and ask `count the lines of fixtures/threads.md`
+    - **Expect:** the agent runs a tool; Claude Code asks its permission in the prompt box, as for any agent
+    - **Expect:** after you allow it, it answers with the count, and the summary under it says what it found (`Context:`)
+    - **Expect:** the main view gets no notice of it, and starts no turn
 
-**One thing per block** (#238)
+**Off and on**
 
-17. **Do:** open a thread on the Redis paragraph, send `why Redis?`, switch it on, press `Esc`; click the hint, click the paragraph, press `c`, type `fine as is`, press `⏎`
-    - **Expect:** the paragraph's margin shows ✎, not ❝, and the suggestion has the comment alone
-    - **Expect:** pressing `d` reopens the thread with its messages, its switch now off
-18. **Do:** in that thread, switch it on
-    - **Expect:** the ✎ goes, ❝ shows, and the suggestion has the thread's summary alone; `c` on the paragraph still starts from `fine as is`
-19. **Do:** on another block, press `a`, then `d`, and ask something whose answer would include the thread
-    - **Expect:** the switch stays off: the answer's verdict doesn't override your ✓
+12. **Do:** `/synaptik off`, then ask the Redis thread `and for guests?`
+    - **Expect:** the answer, with no `⎿` summary under it, and the band without the thread's controls
+13. **Do:** `/synaptik on`
+    - **Expect:** a summary covering `and for guests?` appears under the answer
 
-**Queued messages** (#245)
+**After a resume**
 
-20. **Do:** in a thread, send `why Redis?`, and while it's thinking send `and the TTL?`, then `and memcached?`
-    - **Expect:** the two later messages show with a dim `· queued`; once the first answer lands, under its question, they go out together and get one answer
-21. **Do:** send a question, and while it's thinking send another, then press `↑` in the empty field
-    - **Expect:** the queued message is back in the field, no longer marked queued; `↑` again moves to `◼ cancel`
-22. **Do:** send a question, queue two more, then press `◼ cancel`
-    - **Expect:** `◼ Answer cancelled`, and the two queued messages in the field, a line each
+14. **Do:** quit, resume this session (`claude -r`, with the same `--plugin-dir`), and before any prompt in the main chat, open a thread on any block and ask something
+    - **Expect:** its agent starts and answers: threads work before the main chat's first turn
+15. **Do:** open the Redis thread again
+    - **Expect:** the same thread, its switch as you left it; if Claude Code dropped the old agent, a new one carries the conversation so far
 
-**After a resume** (#195)
-
-23. **Do:** quit, resume this session (`claude -r`, with the same `--plugin-dir`), and before any prompt in the main chat, open a thread and ask `why Redis?`
-    - **Expect:** a dim `⏸ Waiting for the main chat · threads will work on the next reply`, and `why Redis?` back in the field, not in the thread
-24. **Do:** send any prompt in the main chat, then open a thread on a block of the new reply and ask something
-    - **Expect:** the old thread's pane closed with the new reply, and the new thread is answered
-
-When you're done: close any thread pane, click the first **Expect:**, mark every expectation, press `q`, `Tab`, then `⏎`. The test session answers with a table of your results.
+When you're done: go back to the reply, click the first **Expect:**, mark every expectation, press `q`, `Tab`, then `⏎`. The test session answers with a table of your results.

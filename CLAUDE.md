@@ -79,9 +79,10 @@ worth sending, or infer intent. The agent interprets.
 failure must leave plain Claude Code rendering — never a half-drawn transcript.
 
 **Hold no state the conversation depends on.** Blocks are derived at render time;
-the tray lives in memory. Threads are kept with the conversation (`lasts:
-"transcript"`, a notice with no text the model never reads), so a resume brings
-them back (D23, D52). Disabling mid-flow costs only the review in progress.
+nothing is written into the conversation. The tray and the threads live in
+memory: a mod reload keeps them, a resume starts without them (D52, #276).
+Disabling mid-flow costs only the review in progress; a thread's agent stays an
+ordinary agent.
 
 **No tool hooks.** The mod reads what the transcript already holds and never
 gates, modifies or executes a tool call. See `decisions/00-principles.md` P3.
@@ -105,7 +106,7 @@ takes a login.
 **Testing by hand:** `testbench/` holds fixed replies to mark up. Start a session
 there (`cd testbench && claude --plugin-dir ../hosts/claude-code`) and ask it to
 run a test — `smoke` first on every build, then by area: `render`, `review`,
-`comments`, `code`, `tables`, `threads`, `summaries`, `agents`, `nesting`, `classic`; and
+`comments`, `code`, `tables`, `threads`, `summaries`, `nesting`, `classic`; and
 rarely `split`, `long`, `neighbour`. Each is a flow of **Do:** steps with
 **Expect:** lines to mark. Its own `CLAUDE.md` says how; results go to issues
 #11–#13.

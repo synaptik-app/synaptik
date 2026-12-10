@@ -1,15 +1,14 @@
-// Threads (SPEC §8, D45): d opens a block's pane, each message is a fork, and the
-// switch includes the thread. The test kit can't raise a pane's close, so writing
-// the summary is covered by src/threads.test.ts (needsSummary) and by hand.
+// Threads (SPEC §8, D52): discuss starts a block's own fork agent, talked to in its
+// view; after each of its turns the summary and verdict are asked after its own
+// conversation, and its reports are consumed.
 
 import { expect, test } from 'claude-code/testing'
 import type { FoundElement } from 'claude-code/testing'
 
-import { closed, forkAnswer, forkHold, forks, fullscreen, log, opened, placement, start, suggested, synaptik, threadPane } from './engine'
+import { AGENT_ID, agentReply, agents, band, goneAgents, completeAnswer, completes, ENGINE_DRAWING, fullscreen, spawned, start, suggested, synaptik, userRow, views, viewDeny } from './engine'
 
 const F = 'review'
 const CACHE = 1
-const PANE = `synaptik-thread-${CACHE}`
 
 type Dollar = Parameters<typeof start>[0]
 type Mounted = Awaited<ReturnType<typeof fullscreen>>
@@ -26,453 +25,248 @@ async function clickAndPress(ui: Mounted, index: number, keys: string[]) {
 const review = ($: Dollar) =>
   $.ui.focus({ component: 'AbovePrompt', requestId: 'band', element: 'verb-accept', origin: { kind: 'person' } })
 
-async function openThread($: Dollar, on: Parameters<typeof start>[1]) {
+// Discuss on the Redis block, from the reply: a press that isn't the person's own.
+async function discussFromReply($: Dollar, on: Parameters<typeof start>[1]) {
   await start($, on, F)
   await fullscreen($, F)
   await review($)
+  // In the kit a press from the reply is the person's: Claude Code refuses it.
+  viewDeny.reason = 'not person-initiated'
   await clickAndPress(await fullscreen($, F), CACHE, ['d'])
+  viewDeny.reason = undefined
 }
 
-// The thread's pane, mounted for one look or action, then unmounted: a pane is
-// mounted once at a time.
-async function inPane<T>($: Dollar, act: (pane: Awaited<ReturnType<typeof threadPane>>) => Promise<T>): Promise<T> {
-  const pane = await threadPane($, CACHE)
+// A button on the band, found by how its key starts (keys carry a generation).
+async function pressOnBand($: Dollar, keyStart: string, view: { agentId?: string } = {}) {
+  const ui = await band($, view)
   try {
-    return await act(pane)
+    const buttons = await ui.findAll({ type: 'Button' })
+    const button = buttons.find((b: FoundElement) => String(b.key).startsWith(keyStart))
+    if (!button) throw new Error(`no band button ${keyStart}`)
+    await ui.press({ key: String(button.key) })
   } finally {
-    await pane.unmount()
+    await ui.unmount()
   }
 }
 
-const send = ($: Dollar, text: string) =>
-  inPane($, async pane => pane.input({ key: String((await pane.find({ type: 'Input' }))!.key), text }))
+async function bandHas($: Dollar, text: string | RegExp, view: { agentId?: string } = {}) {
+  const ui = await band($, view)
+  try {
+    return Boolean((await ui.find({ type: 'Button', text })) ?? (await ui.find({ type: 'Text', text })))
+  } finally {
+    await ui.unmount()
+  }
+}
 
-const include = ($: Dollar) => inPane($, pane => pane.press({ key: `${PANE}-include` }))
-// A moment for answers already resolved to land.
+// The person writes in the agent's view, and the agent answers.
+const typed = ($: Dollar, text: string) =>
+  $.session.append({ agentId: AGENT_ID, message: { role: 'user', content: [{ type: 'text', text }] }, origin: { kind: 'composer' } })
+const agentTurn = ($: Dollar, answer: string) =>
+  $.turn.complete({ agentId: AGENT_ID, turnId: 'agent-turn', answer, durationMs: 1, isAborted: false, reason: 'answer' })
+// A moment for the summary request, which runs apart from the hook, to land.
 const tick = () => new Promise<void>(resolve => (globalThis as unknown as { setTimeout: (f: () => void, ms: number) => void }).setTimeout(resolve, 50))
 
-test('d on a block opens its thread pane, with the keyboard', async ($, on) => {
-  await openThread($, on)
-  expect(opened.at(-1)).toEqual({ focus: true })
-  expect(await log($)).toContain(`thread ${CACHE} open {"isPlaced":true}`)
+// The agent says it's ready; the person asks; it answers; its summary lands.
+async function talk($: Dollar, question = 'why Redis?', answer = 'Because it persists.') {
+  await agentTurn($, 'Ready to discuss this block.')
+  await typed($, question)
+  await agentTurn($, answer)
+  await tick()
+}
+
+test("discuss from the reply starts the block's own fork agent, and the band offers its thread", async ($, on) => {
+  await discussFromReply($, on)
+  expect(spawned).toHaveLength(1)
+  expect(spawned[0]!.subagentType).toBe('fork')
+  expect(spawned[0]!.description).toMatch(/^❝ block 2 · /)
+  expect(spawned[0]!.prompt).toContain('Cache sessions in Redis')
+  expect(spawned[0]!.prompt).not.toContain('<summary>')
+  expect(await bandHas($, '▸ open its thread')).toBe(true)
 })
 
-test('too narrow to place it, the thread is closed again rather than left waiting', async ($, on) => {
+test("the band's offer, pressed, opens the agent's view", async ($, on) => {
+  await discussFromReply($, on)
+  await pressOnBand($, 'open-thread')
+  expect(views.at(-1)).toEqual({ agentId: AGENT_ID })
+})
+
+test("the selected block's thread is offered on the band without a discuss; another block's is not", async ($, on) => {
+  await discussFromReply($, on)
+  await pressOnBand($, 'open-thread')
+  // Back in the review, the Redis block still selected: its thread is offered,
+  // without taking the ring (the entry key starts the review).
+  const ui = await band($)
+  const offer = (await ui.findAll({ type: 'Button' })).find((b: FoundElement) => String(b.key) === 'open-thread')
+  expect(offer?.props.label).toBe('▸ open its thread')
+  expect(offer?.props.autoFocus).toBeUndefined()
+  await ui.unmount()
+  // Another block selected: nothing to offer.
+  await review($)
+  await clickAndPress(await fullscreen($, F), CACHE + 1, [])
+  expect(await bandHas($, '▸ open its thread')).toBe(false)
+})
+
+test("discuss pressed on the band opens the agent's view at once", async ($, on) => {
   await start($, on, F)
   await fullscreen($, F)
   await review($)
-  placement.isPlaced = false
-  await clickAndPress(await fullscreen($, F), CACHE, ['d'])
-  expect(closed).toContain(PANE)
+  await pressOnBand($, 'verb-discuss')
+  expect(spawned).toHaveLength(1)
+  expect(views.at(-1)).toEqual({ agentId: AGENT_ID })
 })
 
-test('a message is a fork that carries the block, and its answer shows in the pane', async ($, on) => {
-  await openThread($, on)
-  await send($, 'why Redis?')
-  expect(forks).toHaveLength(1)
-  expect(forks[0]).toContain('Cache sessions in Redis')
-  expect(forks[0]).toContain('Their message:\nwhy Redis?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Markdown', text: 'An answer.' })))).toBe(true)
-  await send($, 'and the TTL?')
-  expect(forks[1]).toContain('Person: why Redis?\n\nYou: An answer.')
+test('discussing a block again opens its agent; it never starts a second', async ($, on) => {
+  await discussFromReply($, on)
+  await review($)
+  await pressOnBand($, 'verb-discuss')
+  expect(spawned).toHaveLength(1)
+  expect(views.at(-1)).toEqual({ agentId: AGENT_ID })
 })
 
-test('#270: an empty thread has no switch; it shows, off, with the first answer', async ($, on) => {
-  await openThread($, on)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(false)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: ' · summarised when you close this' })))).toBe(false)
-  await send($, 'why Redis?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(true)
+test('an agent Claude Code dropped is replaced, its prompt carrying the thread so far', async ($, on) => {
+  await discussFromReply($, on)
+  await talk($)
+  // Ended, the agent leaves the list but its view still opens: no new one.
+  agents.length = 0
+  await review($)
+  await pressOnBand($, 'verb-discuss')
+  expect(spawned).toHaveLength(1)
+  expect(views.at(-1)).toEqual({ agentId: AGENT_ID })
+  // Dropped, its view is refused: a new agent takes its place, and opens.
+  goneAgents.add(AGENT_ID)
+  await review($)
+  await pressOnBand($, 'verb-discuss')
+  expect(spawned).toHaveLength(2)
+  expect(views.at(-1)).toEqual({ agentId: 'agent-2' })
+  expect(spawned[1]!.prompt).toContain('The thread so far, with an earlier agent that is gone')
+  expect(spawned[1]!.prompt).toContain('Person: why Redis?\n\nYou: Because it persists.')
 })
 
-test('the switch includes the thread, and shows it', async ($, on) => {
-  await openThread($, on)
-  await send($, 'why Redis?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(true)
-  await include($)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '✓ include in review' })))).toBe(true)
-  // The answer came with no summary: switched on, it is written at once.
-  expect(forks).toHaveLength(2)
-  expect(forks[1]).toContain('chose to include this thread')
-  expect(suggested()).toContain('❝ "1. Cache sessions in Redis"')
+test("its ready line isn't the thread's; after the person's message and its answer, the summary is asked after its own conversation", async ($, on) => {
+  await discussFromReply($, on)
+  await agentTurn($, 'Ready to discuss this block.')
+  await tick()
+  expect(completes).toHaveLength(0)
+  await typed($, 'why Redis?')
+  await agentTurn($, 'Because it persists.')
+  await tick()
+  expect(completes).toHaveLength(1)
+  expect(completes[0]!.from).toEqual({ agentId: AGENT_ID })
+  expect(completes[0]!.prompt).toContain('<verdict>include</verdict> or <verdict>exclude</verdict>')
+  // The verdict put it in the review, with its summary.
+  expect(suggested()).toBe(['❝ "1. Cache sessions in Redis"', '    Actions: Add a 5-minute TTL.'].join('\n'))
 })
 
-test('a block whose thread is in the review shows ❝ in the margin, in a review and outside one; excluded, nothing', async ($, on) => {
-  await openThread($, on)
-  await send($, 'why Redis?')
-  // Excluded: in the thread, but not in the review, as a cleared comment shows no ✎.
-  const excluded = await fullscreen($, F)
-  expect(await excluded.find({ type: 'Text', text: '❝' })).toBeUndefined()
-  await excluded.unmount()
-  await include($)
-  // The thread took the keyboard, so the review let go: the reply is drawn plain.
-  const plain = await fullscreen($, F)
-  expect(await plain.find({ type: 'Text', text: '❝' })).toBeDefined()
-  await plain.unmount()
+test("its reports are consumed: the main conversation hears nothing of them", async ($, on) => {
+  await discussFromReply($, on)
+  const result = await $.agent.report({ agentId: AGENT_ID, status: 'completed', text: 'Because it persists.', subagentType: 'fork', provider: { plugin: 'synaptik', tier: 'user' } })
+  expect(result).toEqual({ consumed: 'kept in its Synaptik thread' })
+})
+
+test('a report from a fork Synaptik spawned is consumed even when its thread is gone; anyone else\'s passes', async ($, on) => {
+  await start($, on, F)
+  const ours = await $.agent.report({ agentId: 'lost-1', status: 'failed', text: '', subagentType: 'fork', provider: { plugin: 'synaptik', tier: 'user' } })
+  expect(ours).toEqual({ consumed: 'kept in its Synaptik thread' })
+  const theirs = await $.agent.report({ agentId: 'other-1', status: 'completed', text: 'done', subagentType: 'fork', provider: { plugin: 'engine', tier: 'core' } })
+  expect(theirs).toEqual({ text: 'done' })
+})
+
+test("in its view the band holds the way back and, once it has answered, the switch", async ($, on) => {
+  await discussFromReply($, on)
+  const view = { agentId: AGENT_ID }
+  expect(await bandHas($, '◂ back', view)).toBe(true)
+  expect(await bandHas($, /include in review/, view)).toBe(false)
+  await talk($)
+  expect(await bandHas($, '✓ include in review', view)).toBe(true)
+  await pressOnBand($, 'thread-back', view)
+  expect(views.at(-1)).toEqual({})
+  // Switched off by the person: out of the review.
+  await pressOnBand($, 'thread-include', view)
+  expect(await bandHas($, '○ include in review', view)).toBe(true)
+  expect(suggested()).not.toContain('❝')
+})
+
+test('the latest reply has the summary that goes under it, as a quote; older ones none', async ($, on) => {
+  await discussFromReply($, on)
+  await talk($)
+  // The band under its view says which transcript is on screen.
+  await (await band($, { agentId: AGENT_ID })).unmount()
+  const latest = await agentReply($, 'Because it persists.')
+  expect(await latest.find({ type: 'Text', text: /^│ Actions: Add a 5-minute TTL\.$/ })).toBeDefined()
+  await latest.unmount()
+  const older = await agentReply($, 'Ready to discuss this block.')
+  expect(await older.find({ type: 'Text', text: /your review/ })).toBeUndefined()
+  expect(await older.find({ type: 'Text', text: ENGINE_DRAWING })).toBeDefined()
+})
+
+test('its ready line has the block it discusses drawn above it; its other replies do not', async ($, on) => {
+  await discussFromReply($, on)
+  await agentTurn($, 'Ready to discuss this block.')
+  await (await band($, { agentId: AGENT_ID })).unmount()
+  const ready = await agentReply($, 'Ready to discuss this block.')
+  expect(await ready.find({ type: 'Markdown', text: /^1\. Cache sessions in Redis/ })).toBeDefined()
+  await ready.unmount()
+  const other = await agentReply($, 'Something else.')
+  expect(await other.find({ type: 'Markdown', text: /Cache sessions in Redis/ })).toBeUndefined()
+  await other.unmount()
+  // The prompt row is Claude Code's.
+  const row = await userRow($, spawned[0]!.prompt)
+  expect(await row.find({ type: 'Text', text: ENGINE_DRAWING })).toBeDefined()
+})
+
+test('a thread in the review shows ❝ in the margin; Backspace takes it out and keeps it', async ($, on) => {
+  await discussFromReply($, on)
+  await talk($)
   await review($)
   const ui = await fullscreen($, F)
-  const clients = await ui.findAll({ type: 'Client' })
-  const cache = clients.find((c: FoundElement) => (c.props.props as { index: number }).index === CACHE)!
+  const cache = (await ui.findAll({ type: 'Client' })).find((c: FoundElement) => (c.props.props as { index: number }).index === CACHE)!
   expect((cache.props.props as { glyph?: string }).glyph).toBe('❝')
-})
-
-test('Backspace on the block takes its thread out of the review, and keeps it', async ($, on) => {
-  await openThread($, on)
-  await send($, 'why Redis?')
-  await include($)
-  await review($)
-  await clickAndPress(await fullscreen($, F), CACHE, ['backspace'])
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(true)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '› why Redis?' })))).toBe(true)
-})
-
-test("an answer's summary and include verdict reach the review at once", async ($, on) => {
-  await openThread($, on)
-  forkAnswer.text = 'Use a TTL.\n\n<summary>\nAdd a 5-minute TTL.\n</summary>\n<verdict>include</verdict>'
-  await send($, 'and the TTL?')
-  expect(suggested()).toBe(['❝ "1. Cache sessions in Redis"', '    Add a 5-minute TTL.'].join('\n'))
-  // The person reads the answer without the summary's tags.
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Markdown', text: 'Use a TTL.' })))).toBe(true)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '✓ include in review' })))).toBe(true)
-})
-
-test('an exclude verdict sends nothing, and the switch set by hand stays as set', async ($, on) => {
-  await openThread($, on)
-  forkAnswer.text = 'It caches.\n<summary>\n</summary>\n<verdict>exclude</verdict>'
-  await send($, 'what does it do?')
+  await clickAndPress(ui, CACHE, ['backspace'])
   expect(suggested()).not.toContain('❝')
-  await include($)
-  forkAnswer.text = 'Fine.\n<summary>\nKeep it.\n</summary>\n<verdict>exclude</verdict>'
-  await send($, 'keep it then')
-  expect(suggested()).toContain('    Keep it.')
+  expect(await bandHas($, '○ include in review', { agentId: AGENT_ID })).toBe(true)
 })
 
-test('switched on by hand, later answers keep it on and bring a summary, with no verdict asked', async ($, on) => {
-  await openThread($, on)
-  forkAnswer.text = 'It caches.\n<summary>\n</summary>\n<verdict>exclude</verdict>'
-  await send($, 'what does it do?')
-  forkAnswer.text = 'Context: Redis holds the sessions.'
-  await include($)
-  expect(suggested()).toContain('    Context: Redis holds the sessions.')
-  forkAnswer.text = 'A minute.\n<summary>\nContext: Redis holds the sessions, for a minute each.\n</summary>'
-  await send($, 'for how long?')
-  expect(forks.at(-1)).not.toContain('<verdict>')
-  expect(forks.at(-1)).toContain('chose to include this thread')
-  expect(suggested()).toContain('    Context: Redis holds the sessions, for a minute each.')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '✓ include in review' })))).toBe(true)
-})
-
-test('switched off by hand, a message asks for the answer alone', async ($, on) => {
-  await openThread($, on)
-  forkAnswer.text = 'Use a TTL.\n<summary>\nAdd a TTL.\n</summary>\n<verdict>include</verdict>'
-  await send($, 'and the TTL?')
-  await include($)
-  await send($, 'thanks')
-  expect(forks.at(-1)).not.toContain('<summary>')
-  expect(suggested()).not.toContain('❝')
-})
-
-test('/synaptik off closes the open threads', async ($, on) => {
-  await openThread($, on)
-  await synaptik($, 'off')
-  expect(closed).toContain(PANE)
-})
-
-test('switching on a thread with nothing to send writes its summary at once', async ($, on) => {
-  await openThread($, on)
-  forkAnswer.text = 'It caches.\n<summary>\n</summary>\n<verdict>exclude</verdict>'
-  await send($, 'what does it do?')
-  forkAnswer.text = 'Keep in mind that it caches per user.'
-  await include($)
-  expect(forks.at(-1)).toContain('chose to include this thread')
-  expect(suggested()).toContain('    Keep in mind that it caches per user.')
-})
-
-test('the field is a fixed height, whatever is typed', async ($, on) => {
-  await openThread($, on)
-  const rows = async () => inPane($, async pane => (await pane.find({ type: 'Input' }))!.props.rows)
-  expect(await rows()).toBe(6)
-  await send($, 'a message long enough to wrap onto a second row, and then onto a third one as well')
-  expect(await rows()).toBe(6)
-})
-
-// --- A thread on a code line or table row (fixtures/code.md) -----------------
-
-const TS = 1
-const LINE = `${TS}.1`
-
-test('d on a code line opens its own thread, about that line of the block', async ($, on) => {
-  await start($, on, 'code')
-  await fullscreen($, 'code')
-  await review($)
-  await clickAndPress(await fullscreen($, 'code'), TS, ['s', 'down', 'd'])
-  expect(await log($)).toContain(`thread ${LINE} open {"isPlaced":true}`)
-  forkAnswer.text = 'It wraps.\n\n<summary>\nShorten line 2.\n</summary>\n<verdict>include</verdict>'
-  const pane = await threadPane($, LINE)
-  try {
-    // The pane shows the line alone, in its block's fences.
-    expect(await pane.find({ type: 'Markdown', text: /^```ts\n.*step onto this line, and the next\..*\n```$/ })).toBeDefined()
-    await pane.input({ key: String((await pane.find({ type: 'Input' }))!.key), text: 'too long?' })
-  } finally {
-    await pane.unmount()
-  }
-  // The fork reads the whole block and which line.
-  expect(forks[0]).toContain('The thread is about line 2: "step onto this line, and the next."')
-  expect(suggested()).toContain('    ❝ line 2: "step onto this line, and the next."\n        Shorten line 2.')
-  // The line's margin has the ❝; the block's has none of its own.
-  await review($)
-  const ui = await fullscreen($, 'code')
-  const clients = await ui.findAll({ type: 'Client' })
-  const ts = clients.find((c: FoundElement) => (c.props.props as { index: number }).index === TS)!.props.props as {
-    glyph?: string
-    lineGlyphs: Record<string, string>
-  }
-  expect(ts.glyph).toBeUndefined()
-  expect(ts.lineGlyphs).toEqual({ '1': '❝' })
-})
-
-test('clearing a code block takes its included line threads out of the review', async ($, on) => {
-  await start($, on, 'code')
-  await fullscreen($, 'code')
-  await review($)
-  await clickAndPress(await fullscreen($, 'code'), TS, ['s', 'down', 'd'])
-  forkAnswer.text = 'It wraps.\n\n<summary>\nShorten line 2.\n</summary>\n<verdict>include</verdict>'
-  const pane = await threadPane($, LINE)
-  try {
-    await pane.input({ key: String((await pane.find({ type: 'Input' }))!.key), text: 'too long?' })
-  } finally {
-    await pane.unmount()
-  }
-  expect(suggested()).toContain('❝ line 2')
-  await review($)
-  await clickAndPress(await fullscreen($, 'code'), TS, ['backspace'])
-  expect(suggested()).not.toContain('❝')
-})
-
-test('#238: on a marked block, a verdict to include the thread leaves it out: it never overrides a mark', async ($, on) => {
+test('#238: on a marked block, a verdict to include the thread leaves it out', async ($, on) => {
   await start($, on, F)
   await fullscreen($, F)
   await review($)
+  viewDeny.reason = 'not person-initiated'
   await clickAndPress(await fullscreen($, F), CACHE, ['a', 'd'])
-  forkAnswer.text = 'Use a TTL.\n\n<summary>\nAdd a 5-minute TTL.\n</summary>\n<verdict>include</verdict>'
-  await send($, 'and the TTL?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(true)
+  await talk($)
   expect(suggested()).toBe('✓ "1. Cache sessions in Redis"')
+  expect(await bandHas($, '○ include in review', { agentId: AGENT_ID })).toBe(true)
 })
 
-test('#238: switching the thread on clears the mark; marking the block switches the thread off', async ($, on) => {
-  await start($, on, F)
-  await fullscreen($, F)
+test('switching on a thread with no summary asks one at once, which sends something', async ($, on) => {
+  await discussFromReply($, on)
+  completeAnswer.text = '<summary></summary>\n<verdict>exclude</verdict>'
+  await talk($)
+  expect(suggested()).not.toContain('❝')
+  completeAnswer.text = '<summary>\nContext: I asked why Redis; no change.\n</summary>\n<verdict>include</verdict>'
+  await pressOnBand($, 'thread-include', { agentId: AGENT_ID })
+  await tick()
+  expect(completes).toHaveLength(2)
+  expect(completes[1]!.prompt).toContain('The person chose to include this discussion')
+  expect(suggested()).toContain('Context: I asked why Redis; no change.')
+})
+
+test('/synaptik off asks no summary after a turn; on asks the ones missed', async ($, on) => {
+  await discussFromReply($, on)
+  await synaptik($, 'off')
+  await talk($)
+  expect(completes).toHaveLength(0)
+  await synaptik($, 'on')
+  await tick()
+  expect(completes).toHaveLength(1)
+})
+
+test('a line of a code block gets its own thread, about that line', async ($, on) => {
+  await start($, on, 'code')
+  await fullscreen($, 'code')
   await review($)
-  await clickAndPress(await fullscreen($, F), CACHE, ['a', 'd'])
-  forkAnswer.text = 'Use a TTL.\n\n<summary>\nAdd a 5-minute TTL.\n</summary>'
-  await send($, 'and the TTL?')
-  // The person's own press: the thread is what this block sends now.
-  await include($)
-  expect(suggested()).toBe(['❝ "1. Cache sessions in Redis"', '    Add a 5-minute TTL.'].join('\n'))
-  // Then a mark: the last thing done wins, and the thread is kept, switched off.
-  await review($)
-  await clickAndPress(await fullscreen($, F), CACHE, ['x'])
-  expect(suggested()).toBe('✗ "1. Cache sessions in Redis"')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '○ include in review' })))).toBe(true)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '› and the TTL?' })))).toBe(true)
-})
-
-test('#240: ◼ cancel drops the pending answer: it is thrown away when it lands, and the question is back in the field', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  forkAnswer.text = 'An answer that came too late.'
-  await send($, 'why Redis?')
-  // Pending: the waiting line, and ◼ cancel beside it.
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '◼ cancel' })))).toBe(true)
-  await inPane($, pane => pane.press({ key: `${PANE}-stop` }))
-  release()
-  await tick()
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '◼ Answer cancelled' })))).toBe(true)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Markdown', text: 'An answer that came too late.' })))).toBe(false)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Button', text: '◼ cancel' })))).toBe(false)
-  // The question is back in the field, to edit and send again.
-  const field = await inPane($, async pane => pane.find({ type: 'Input' }))
-  expect((field!.props as { value?: string }).value).toBe('why Redis?')
-  // A question sent after the cancel is answered as usual.
-  forkHold.until = undefined
-  forkAnswer.text = 'Durability.'
-  await send($, 'why Redis, really?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Markdown', text: 'Durability.' })))).toBe(true)
-})
-
-test('#240: cancelling with two questions pending gives the last back; a later question, sent while the old answers are held, is answered', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  forkAnswer.text = 'Too late.'
-  await send($, 'first?')
-  await send($, 'second?')
-  await inPane($, pane => pane.press({ key: `${PANE}-stop` }))
-  const field = await inPane($, async pane => pane.find({ type: 'Input' }))
-  expect((field!.props as { value?: string }).value).toBe('second?')
-  // A new question while the old answers are still held: only its answer stays.
-  const held = release
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  await send($, 'third?')
-  held()
-  await tick()
-  release()
-  await tick()
-  expect(await inPane($, async pane => (await pane.findAll({ type: 'Markdown', text: 'Too late.' })).length)).toBe(1)
-})
-
-// A person's ↑ in the thread's pane.
-const up = ($: Dollar) =>
-  $.ui.scroll({ component: 'Pane', requestId: PANE, offset: 1, by: -1, bodyRows: 20, contentRows: 22, origin: { kind: 'person' } })
-
-test('#245: messages sent while an answer is pending wait, then go out together, the answer landing before them', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  forkAnswer.text = 'An answer.'
-  await send($, 'first?')
-  await send($, 'second?')
-  await send($, 'third?')
-  // One fork so far: the others wait, marked queued.
-  expect(forks).toHaveLength(1)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: ' · queued' })))).toBe(true)
-  forkHold.until = undefined
-  release()
-  await tick()
-  await tick()
-  // Then one fork for both, asked over the thread with the first answer in it.
-  expect(forks).toHaveLength(2)
-  expect(forks[1]).toContain('Their message:\nsecond?\nthird?')
-  expect(forks[1]).toContain('Person: first?\n\nYou: An answer.')
-  expect(forks[1]).not.toContain('Person: second?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: ' · queued' })))).toBe(false)
-})
-
-test('#245: ↑ in an empty field takes the queue back into it, a line each; ◼ cancel does too', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  await send($, 'first?')
-  await send($, 'second?')
-  await send($, 'third?')
-  // The empty field says how to get them back.
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { placeholder?: string }).placeholder).toBe('↑ to edit the queued messages')
-  await up($)
-  const field = await inPane($, async pane => pane.find({ type: 'Input' }))
-  expect((field!.props as { value?: string }).value).toBe('second?\nthird?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: ' · queued' })))).toBe(false)
-  // Queued again, then cancelled: they come back the same way.
-  await send($, 'fourth?')
-  await inPane($, pane => pane.press({ key: `${PANE}-stop` }))
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { value?: string }).value).toBe('fourth?')
-  release()
-  await tick()
-  expect(forks).toHaveLength(1)
-})
-
-test('#245: ↑ from an empty field, seen as the focus moving to ◼ cancel, takes the queue back; a click on it then cancels and keeps it', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  await send($, 'first?')
-  await send($, 'second?')
-  const moved = await $.ui.focus({ component: 'Pane', requestId: PANE, element: `${PANE}-stop`, origin: { kind: 'person' } })
-  expect(moved).toEqual({ deny: 'the queued messages are back in the field' })
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { value?: string }).value).toBe('second?')
-  // The press that came with it cancels, and what the field holds stays.
-  await inPane($, pane => pane.press({ key: `${PANE}-stop` }))
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { value?: string }).value).toBe('second?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '◼ Answer cancelled' })))).toBe(true)
-  release()
-  await tick()
-})
-
-test('#249 review: cancelling with messages queued and text in the field keeps both, the queue first', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  await send($, 'first?')
-  await send($, 'second?')
-  // Typing in the field, then ◼ cancel.
-  await inPane($, async pane => pane.input({ key: String((await pane.find({ type: 'Input' }))!.key), text: 'third, being typed', kind: 'change' } as never))
-  await inPane($, pane => pane.press({ key: `${PANE}-stop` }))
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { value?: string }).value).toBe('second?\nthird, being typed')
-  release()
-  await tick()
-})
-
-test('#249 review: two sends at once make one fork and one queued message', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  await inPane($, async pane => {
-    const field = String((await pane.find({ type: 'Input' }))!.key)
-    await Promise.all([pane.input({ key: field, text: 'first?' }), pane.input({ key: field, text: 'second?' })])
-  })
-  expect(forks).toHaveLength(1)
-  forkHold.until = undefined
-  release()
-  await tick()
-  await tick()
-  expect(forks).toHaveLength(2)
-})
-
-test('#249 review: once an answer lands with messages queued, the next fork is theirs, not a summary without them', async ($, on) => {
-  await openThread($, on)
-  // Included after a first answer, as the switch shows only then (#270).
-  forkAnswer.text = 'An answer.'
-  await send($, 'zero?')
-  await include($)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  // An answer without its summary: one would be written once nothing is pending.
-  await send($, 'first?')
-  await send($, 'second?')
-  const before = forks.length
-  forkHold.until = undefined
-  release()
-  await tick()
-  await tick()
-  expect(forks[before]).toContain('Their message:\nsecond?')
-  expect(forks[before]).not.toContain('Reply with the summary alone.')
-})
-
-test("#195: with nothing to fork yet, the thread says it waits for the main chat, and the question goes back to the field", async ($, on) => {
-  await openThread($, on)
-  // Claude Code's answer when no turn has finished since the session resumed.
-  forkAnswer.text = undefined
-  forkAnswer.reason = 'nothing-to-fork'
-  await send($, 'why Redis?')
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '⏸ Waiting for the main chat · threads will work on the next reply' })))).toBe(true)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '› why Redis?' })))).toBe(false)
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { value?: string }).value).toBe('why Redis?')
-})
-
-test('#251 review: a draft typed while the fork ran stays, after the question that comes back', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  forkAnswer.text = undefined
-  forkAnswer.reason = 'nothing-to-fork'
-  await send($, 'why Redis?')
-  await inPane($, async pane => pane.input({ key: String((await pane.find({ type: 'Input' }))!.key), text: 'and the TTL?', kind: 'change' } as never))
-  release()
-  await tick()
-  expect(((await inPane($, async pane => pane.find({ type: 'Input' })))!.props as { value?: string }).value).toBe('why Redis?\nand the TTL?')
-})
-
-test('#251 review: cancelled while the fork ran, its nothing-to-fork answer changes nothing', async ($, on) => {
-  await openThread($, on)
-  let release = () => {}
-  forkHold.until = new Promise<void>(resolve => (release = resolve))
-  forkAnswer.text = undefined
-  forkAnswer.reason = 'nothing-to-fork'
-  await send($, 'why Redis?')
-  await inPane($, pane => pane.press({ key: `${PANE}-stop` }))
-  release()
-  await tick()
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '◼ Answer cancelled' })))).toBe(true)
-  expect(await inPane($, async pane => Boolean(await pane.find({ type: 'Text', text: '⏸ Waiting for the main chat · threads will work on the next reply' })))).toBe(false)
+  viewDeny.reason = 'not person-initiated'
+  await clickAndPress(await fullscreen($, 'code'), 1, ['s', 'down', 'd'])
+  expect(spawned).toHaveLength(1)
+  expect(spawned[0]!.description).toMatch(/^❝ block 2 line 2 · /)
+  expect(spawned[0]!.prompt).toContain('The thread is about line 2: "step onto this line, and the next."')
 })

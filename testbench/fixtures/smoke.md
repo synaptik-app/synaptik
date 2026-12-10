@@ -42,14 +42,13 @@ Each step says what to **do**, then what to **expect**. Mark each expectation: �
 8. **Do:** press `↓`, then `x`, then `q`
    - **Expect:** ✗ on line 2's margin
    - **Expect:** after `q`, the whole block is selected again
-9. **Do:** press `↓` to the table, then `d`
-   - **Expect:** a thread pane opens beside the transcript, the keyboard in its field
+9. **Do:** press `↓` to the table, then `d`, then `ctrl+x tab` and `⏎`
+   - **Expect:** the view switches to the table's thread agent, the table dim in its first row
 10. **Do:** type `which one for sessions?`, press `⏎`
-    - **Expect:** `⠋ Thinking… · 1s`, its spinner turning and its time counting, then an answer
-    - **Expect:** if the answer recommends one, a summary under the include switch, which is on
-11. **Do:** press `Esc`
-    - **Expect:** the pane closes, and the table has ❝ in its margin if the thread is in the review (switch on); none if it's off
-12. **Do:** look at the reply and the prompt box (the thread took the keyboard, so the review is already over)
+    - **Expect:** the agent answers; under it, a moment later, a dim `⎿` summary line, and the band's include switch, on if it recommends one
+11. **Do:** press `◂ back` on the band
+    - **Expect:** the main view, and the table has ❝ in its margin if the thread is in the review (switch on); none if it's off
+12. **Do:** look at the reply and the prompt box (opening the thread ended the review)
     - **Expect:** no selection and no menus; the marks are still in the margins
     - **Expect:** a dim suggestion with the ✓, the ✎ and its comment, line 2 under the code block, and the table's ❝ if it was included
 13. **Do:** press `Tab`, then type a space

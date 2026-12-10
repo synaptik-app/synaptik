@@ -97,7 +97,7 @@ export const reads: (number | undefined)[] = []
 // `engine`.
 export const submitted: string[] = []
 
-// A thread's agent (D51): every spawn's prompt and description, every message
+// A thread's agent (D52): every spawn's prompt and description, every message
 // sent to an agent, and every row appended, as it passed.
 // `agents` is what $.agent.list() answers, `agentRows` an agent's transcript.
 // Reset by `engine`.
@@ -115,6 +115,16 @@ export const AGENT_ID = 'agent-1'
 // was asked to draw. Reset by `engine`.
 export const agentLabels: string[] = []
 export const drawnTexts: string[] = []
+// Every $.ui.view asked, and the refusal it gets, if any: a press in the reply
+// isn't the person's own (D52). Reset by `engine`.
+export const views: { agentId?: string }[] = []
+export const viewDeny = { reason: undefined as string | undefined }
+// Agents Claude Code dropped: their view answers `no agent under that id`.
+export const goneAgents = new Set<string>()
+// Every $.model.complete asked after an agent's conversation (`from`), and its
+// answer: undefined for none. Reset by `engine`.
+export const completes: { from?: { agentId?: string }; prompt: string }[] = []
+export const completeAnswer = { text: '<summary>\nActions: Add a 5-minute TTL.\n</summary>\n<verdict>include</verdict>' as string | undefined }
 
 // Answers every engine call Synaptik makes, with `rows` as the transcript —
 // read live, so a test can change it, as a turn does.
@@ -142,6 +152,11 @@ export function engine(on: On, rows: Row[]) {
   spawnedAgent.deny = undefined
   agentLabels.length = 0
   drawnTexts.length = 0
+  views.length = 0
+  viewDeny.reason = undefined
+  goneAgents.clear()
+  completes.length = 0
+  completeAnswer.text = '<summary>\nActions: Add a 5-minute TTL.\n</summary>\n<verdict>include</verdict>'
   const event = (name: string, fn: (e: never) => unknown) =>
     on(name as never, ((_$: unknown, e: never) => fn(e)) as never)
   const call = (name: string, value: (e: never) => unknown) =>
@@ -159,10 +174,25 @@ export function engine(on: On, rows: Row[]) {
     if (spawnedAgent.deny) return { deny: spawnedAgent.deny }
     // The kit keeps core's agentId from a hook's answer: the agent is found in
     // the list by its description, as when core gives none.
-    agents.push({ id: AGENT_ID, description: e.description ?? '', status: 'running', taskStatus: spawnedAgent.taskStatus, hasRow: true, startTime: 1 })
-    return { model: 'claude-opus-5-5', agentId: AGENT_ID }
+    // The first agent is AGENT_ID; a later one, replacing it, an id of its own.
+    const id = spawned.length === 1 ? AGENT_ID : `agent-${spawned.length}`
+    agents.push({ id, description: e.description ?? '', status: 'running', taskStatus: spawnedAgent.taskStatus, hasRow: true, startTime: 1 })
+    return { model: 'claude-opus-5-5', agentId: id }
   })
   call('agent.list', () => agents)
+  // Beneath Synaptik, a report goes to its parent as written.
+  event('agent.report', (e: { text: string }) => ({ text: e.text }))
+  call('ui.view', (e: { agentId?: string }) => {
+    views.push({ ...(e.agentId ? { agentId: e.agentId } : {}) })
+    if (e.agentId && goneAgents.has(e.agentId)) return { deny: 'no agent under that id' }
+    return viewDeny.reason ? { deny: viewDeny.reason } : {}
+  })
+  on('model.complete' as never, (async (_$: unknown, e: { from?: { agentId?: string }; prompt: string }) => {
+    completes.push({ ...(e.from ? { from: e.from } : {}), prompt: e.prompt })
+    const usage = { input_tokens: 140, output_tokens: 60, cache_read_input_tokens: 47_000, cache_creation_input_tokens: 300 }
+    const value = completeAnswer.text === undefined ? { isAnswered: false, reason: 'api-error', usage } : { isAnswered: true, text: completeAnswer.text, usage }
+    return { value }
+  }) as never)
   event('session.send', (e: { to: unknown; text: string }) => {
     sentToAgents.push({ to: e.to, text: e.text })
     return { isDelivered: true }
@@ -305,14 +335,26 @@ export function pane($: Dollar, placement: 'dock' | 'inline', isFocused = true, 
   })
 }
 
-// Mounts a thread's pane (SPEC §8): the thread of a block or of a line in one, by key.
-export function threadPane($: Dollar, block: number | string, isFocused = true) {
+// Mounts a user row of the transcript: in a thread agent's view, its first row
+// is the prompt it was started with (D52).
+export function userRow($: Dollar, text: string) {
   return $.ui.mount({
     plugin: PLUGIN,
     surface: 'terminal',
-    component: 'Pane',
-    requestId: `synaptik-thread-${String(block).replace(".", "_")}`,
-    props: { title: 'thread', isFocused, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+    component: 'UserMessage',
+    props: { text, origin: { kind: 'composer' }, isExpanded: false },
+    viewport: { columns: 120, rows: 40, isFullscreen: true },
+  })
+}
+
+// Mounts an agent's reply row, as its view draws it.
+export function agentReply($: Dollar, text: string) {
+  return $.ui.mount({
+    plugin: PLUGIN,
+    surface: 'terminal',
+    component: 'AssistantMessage',
+    props: { text, isFirstOfReply: true },
+    viewport: { columns: 120, rows: 40, isFullscreen: true },
   })
 }
 

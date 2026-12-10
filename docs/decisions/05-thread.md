@@ -59,20 +59,28 @@ the focus can't leave the reply's site for the band. So:
 - **From the band** (its discuss, after `ctrl+x tab`), the press is the person's,
   and they land in the agent's view at once.
 - **From the reply** (`d`, `❝`), the agent starts, and the band offers
-  `▸ open its thread` for the selected block. One `ctrl+x tab` and ⏎ opens it.
-- **With several threads**, the band offers the selected block's, with a count
-  (`· 3 threads`). The others are reached by selecting their block (marked `❝`),
-  from Claude Code's agent list, or from `/tasks`.
+  `▸ open its thread`, with the keyboard on it: one `ctrl+x tab` and ⏎ opens it.
+- **Whenever the selected block, line or row has a thread**, the band offers it,
+  without taking the keyboard, so `ctrl+x tab` still starts the review; with
+  several threads, with a count (`· 3 threads`). The others are reached by
+  selecting their block (marked `❝`), from Claude Code's agent list, or from
+  `/tasks`.
 - **One agent per block or part**: discussing a block that has a thread opens its
-  agent; it never starts a second.
+  agent; it never starts a second. An ended agent isn't in `$.agent.list()`, yet
+  its view opens, so the thread keeps it until the view is refused.
+- **The view lands on the thread's newest row**, its latest answer: opened
+  again, a fork's view would otherwise show the main conversation's history
+  above it.
 
 **Its label** says where and what: `❝ block 2 · retry: sync throws`, the block,
 line or row (D46) and the subject, not the block's first words alone, which a
 code block's lines and a table's rows share.
 
 **The agent just talks.** Its first prompt carries the block, which part, and
-the thread so far when it replaces a dropped agent; nothing asks it for a format,
-and nothing is added to what the person types in its view.
+the thread so far when it replaces a dropped agent, and says it is talking with
+the person, not working on a task to report on (a fork restates its task and
+reports what it did unless told otherwise); nothing asks it for a format, and
+nothing is added to what the person types in its view.
 
 **The summary and verdict are asked after each of its turns**, apart from it:
 `$.model.complete({ from: { agentId }, prompt })`, one request after the agent's
@@ -86,31 +94,39 @@ that doesn't answer within 30 seconds is cut (`signal`). A request that fails,
 or is cut, leaves the last summary as it was. While one runs, the band's note
 says `writing…`.
 
-**The summary of the latest reply hangs under it**, dim, led by `⎿`, labelled by its fate:
-`goes with your review:` while included, `not sent · switch it on to include`
-while off, and `put in your review:` for the reply whose verdict just switched it
-on. Older replies drop theirs. The summary is written as the person's
-instruction to the main conversation, in sections, each only when it has
-something: `Context:` first, when the Actions rest on what the main conversation
-never saw (what the agent found, ran or was told); `Actions:`, what is left to do;
-`Decisions:`; `Open questions:`. What the agent already did goes in `Context:`, so
-it isn't done again. A thread that only explained has an empty summary and
-`exclude`.
+**Under the latest reply**, after a blank row, dim: the summary that goes, as a
+quote (a `│` on each wrapped row); or, in its place, `○ not included in the
+review` while the switch is off, `✓ included in the review · nothing to send
+yet` for an empty one, `Writing the summary…` while the first is asked. The
+glyphs are the switch's. Older replies show none. The summary is written as the
+person's instruction to the main conversation, in sections, each only when it
+has something: `Context:` first, only when an Action rests on what the main
+conversation never saw (what the agent found, ran or was told), never a line
+saying what the person asked about; `Actions:`, one point per change agreed,
+each with its specifics, an optional one marked `(optional)`; `Decisions:`;
+`Open questions:`. The person's own words on what it should hold come first,
+and it covers where the discussion ended up. What the agent already did goes in
+`Context:`, so it isn't done again. A thread that only explained has an empty
+summary and `exclude`.
 
 **The include switch is on the band** while the thread's view is open, beside
-`◂ back to the reply`, and shows only once the thread has answered (#270). The
+`◂ back`, under the thread's label, and shows only once the thread has answered
+(#270). The
 verdict sets it until the person touches it; from then on the summary's prompt
 carries the switch's state, and while it is on every summary sends something (a
 `Context:` line at least). Switched on with no summary yet, one is asked at once,
 the same way. With `/synaptik off`, no summary is asked after a turn; `on`
 asks one for the turns missed.
 
-**The block stays in sight**: its first row in the agent's view, the prompt that
-started it, is drawn dim as the pane drew its anchor (a row as a record, D46).
+**The block stays in sight**: drawn dim above the agent's ready line, its first
+answer, as the pane drew its anchor (a code line in its fences, a row as a
+record, D46). The prompt row above it is Claude Code's header for the agent, which
+no mod can redraw.
 
-**Its results stay out of the main conversation.** Each report is consumed
-(`agent.report` → `{ consumed }`): the main conversation gets no notice and starts
-no turn, and no prompt is dropped. What the agent did reaches it only in the
+**Its results stay out of the main conversation.** Each report of a fork
+Synaptik spawned is consumed (`agent.report` → `{ consumed }`, known by its
+`provider`, so it holds whatever became of the thread): the main conversation
+gets no notice and starts no turn, and no prompt is dropped. What the agent did reaches it only in the
 thread's summary, which the person sends (D30). This replaces D51's rewording and
 dropping: nothing in the main flow is held or dropped any more, and nothing is
 added to the person's prompts (P1).
@@ -119,19 +135,24 @@ added to the person's prompts (P1).
 review through the summary.
 
 **The thread is Synaptik's; the agent can be replaced.** The thread (its block,
-agent id, switch, summary and its conversation as text) is kept in `$.state` with
-`lasts: "transcript"`, so a reload, a restart or a resume picks it up. Claude
-Code drops an ended agent after a while (`no agent under that id`), and its
-transcript can't be read then. Opening such a thread starts a new agent for the
-same block, its prompt carrying the thread so far.
+agent id, switch, summary, ready line and its conversation as text) is kept in
+`$.state`, which a mod reload keeps. Claude Code drops an ended agent after a
+while (`no agent under that id`), and a resume leaves the old ones behind
+("cannot be opened"); their transcripts can't be read then. Opening such a
+thread starts a new agent for the same block, its prompt carrying the thread so
+far.
 
 **Before the main conversation's first turn** a thread works, on a fresh or
 resumed session alike: an agent needs no request to replay, as `$.model.fork`
 did (#195).
 
+**A resume starts without threads** (#276): `$.state` doesn't outlive the
+process, and `lasts: "transcript"` didn't help (Considered).
+
 **Limits:**
 - The reply is out of sight while the agent's view is open: `◂ back` is one press.
 - Ended thread agents stay in `/tasks` for the session; no call removes them.
+  After a resume they show there as "cannot be opened".
 - Fullscreen only: the band is the way in. The classic renderer has no threads.
 - How a thread outlives its reply in the review is #194's.
 
@@ -156,12 +177,29 @@ did (#195).
   `prompt.submit`, so instructions can't ride along each turn.
 - Keeping the pane in the classic renderer: two implementations of threads, for
   a renderer that gets no new features.
+- The threads kept with the conversation (`lasts: "transcript"`): written into
+  the transcript once per main-conversation turn, so threads opened before any
+  turn are lost, and the turn that would keep them brings a new reply, which
+  discards them (D24). Resumes are #276.
+- Telling Synaptik's agents by `$.agent.list()`: an ended one isn't listed, yet
+  its view opens, so a thread started a second agent every time.
+- The block redrawn in place of the agent's first prompt row: that row is
+  Claude Code's header, which a mod can't hook. Asking the agent to repeat the
+  block costs tokens and rewords it.
+- A spinner while the summary is asked: `Progress` animates only in a pane;
+  under a reply it is plain text (#269), and a timer of the mod's own is
+  machinery for a cosmetic.
 
 **Revisions**
 - **2026-12-09** — the summary and verdict are asked after each turn with
   `$.model.complete({ from })`, not written by the agent in tags with
   instructions added to each prompt: `prompt.submit` isn't raised in an agent's
   view (#272).
+- **2026-12-10** — from the hand test (#272): the band offers the selected
+  part's thread; the view lands on its newest row; the block is drawn above the
+  ready line; the summary is a quote, its states in the switch's glyphs; the
+  summary prompt is specific; reports are told by their provider; threads
+  aren't kept across a resume (#276).
 
 ---
 
