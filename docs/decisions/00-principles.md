@@ -141,13 +141,11 @@ or exceeds its 10-second budget is skipped — so a failed hook must degrade to
 returning `next(e)` on each registration is where this lives.
 
 **The mod holds no state the conversation depends on.** Blocks are derived at
-render time (D5). The tray lives in memory. Threads (D52) are kept with the
-conversation (`$.state`, `lasts: "transcript"`), which Claude Code stores as a
-notice with no text, once per turn: the model reads nothing of it, and a resume
-brings the threads back. So disabling mid-flow costs only the review in
-progress, the threads' agents stay ordinary agents, and re-enabling re-parses
-whatever reply is current. **Any new feature that stores something must keep
-this true.**
+render time (D5) and nothing is written into the conversation; the review — the
+tray and its threads — lives in memory. So disabling mid-flow costs only the
+review in progress, a thread's agent stays an ordinary agent (D52), and
+re-enabling re-parses whatever reply is current: nothing to migrate, nothing to
+recover. **Any new feature that stores something must keep this true.**
 
 With no tool hooks (P3), the mod cannot interfere with the agent's work at all:
 it draws, and it suggests into the prompt box.
@@ -163,9 +161,10 @@ it draws, and it suggests into the prompt box.
 **Revisions**
 - **2026-11-10** — rewritten to stand on its own: the review in progress, threads
   included, is what disabling costs; the reference to a proposal dropped.
-- **2026-12-09** — threads are kept with the conversation (`lasts`), a notice
-  with no text, so they outlive a reload or resume (D52). Before, nothing at all
-  was written into the conversation.
+- **2026-12-09** — threads were to be kept with the conversation (`lasts`), a
+  notice with no text (D52).
+- **2026-12-10** — back as before: `lasts` kept nothing useful (D52's Considered),
+  so nothing is written into the conversation. Threads across a resume are #276.
 
 ---
 

@@ -24,16 +24,16 @@ hooks (P3).
 | `command.run` | answers `/synaptik` only; other commands aren't touched |
 | `turn.start`, `turn.complete` | stops marking during a turn, and picks up the new reply after it; a thread's agent's `turn.complete` (`agentId`) keeps its turn's text for the thread and starts the request for its summary and verdict (`$.model.complete({ from })`), which runs apart from the hook: the event passes on at once (D52) |
 | `session.append` | keeps what the person types in a thread's agent's view for its thread (D52); every row passes on |
-| `agent.report` | consumes a thread's agent's reports, so the main conversation hears nothing of them (D52) |
-| `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (its first row as the block, the latest reply's summary under it). It also notes which turn row is the newest, without changing it. |
+| `agent.report` | consumes the reports of any fork Synaptik spawned (by its `provider`), so the main conversation hears nothing of them (D52) |
+| `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (the block above its ready line, the latest reply's summary under it). It also notes which turn row is the newest, without changing it. |
 | `ui.message` | receives clicks and keys from its own elements |
 | `ui.focus`, `ui.scroll`, `ui.close` | tracks focus in the band and the navigator, moves between blocks, and notices the navigator closing. It refuses focus only on its own hidden keys. |
 | `prompt.edit` | colours the ✓ ✗ ✎ glyphs in the box, proposes the suggestion again when you empty it, and moves a paste into a comment you have open. Typing there ends a review. |
 | `prompt.change` | proposes the suggestion again after a clear, an undo or a recalled entry, and puts the whole review in the box when you take the shortened one |
 
 `ui.render` draws on `AssistantMessage` (the reply, and in a thread's agent's
-view the latest reply with its summary under it), `UserMessage`
-(a thread's agent's first row, as its block), `AbovePrompt` (the band), `Pane`
+view its ready line with the block above it, and its latest reply with the
+summary under it), `AbovePrompt` (the band), `Pane`
 (the classic navigator), `TurnDuration` (to reveal the end of a tall reply) and
 `AgentRow` (a thread's agent's label).
 
@@ -54,7 +54,7 @@ view the latest reply with its summary under it), `UserMessage`
 | `$.ui.resolve` | the engine's own drawing, wrapped whole |
 | `$.ui.toast` | short notices |
 | `$.command.register` | `/synaptik` (D39) |
-| `$.state` | the tray and review state, typed in `types/index.d.ts`; threads with `lasts: "transcript"` (D52) |
+| `$.state` | the tray and review state, threads included, typed in `types/index.d.ts` |
 | `$.clock.sleep` | the band hint's timer |
 
 **Security note (relevant to corporate use):** mods are not sandboxed and run
@@ -79,6 +79,10 @@ to block user-installed mods.
 | `onScreen` | fullscreen only; per reply piece, not per element |
 | `$.ui.view({ agentId })` | only from the person's own input: a press in the band or a pane, a command. A press in the reply is not theirs, a block's `Client` and a plain transcript `Button` alike (`not person-initiated`, 2.1.337, #272). An ended agent opens until Claude Code drops it, after a while: `no agent under that id` |
 | `agent.report` | `{ consumed }` keeps an agent's report from its parent: no notice, no turn, no dropped prompt (2.1.337, #272) |
+| A press's handler and `$.ui.view` | the view counts as answering the press only while the press's handler runs: a handler that returns its promise keeps it; one that voids it, and returns at once, gets `not person-initiated` (2.1.340, #272) |
+| An ended agent | leaves `$.agent.list()`, yet `$.ui.view` still opens it until Claude Code drops it (`no agent under that id`); after a resume the old ones are listed in `/tasks` as "cannot be opened" (2.1.340, #272) |
+| A fork's view | opens on its newest rows the first time; reopened, it shows the main conversation's history above them. `$.ui.scroll({ to: { requestId } })` from the press brings a row back into view (2.1.340, #272) |
+| `Progress` outside a pane | under a reply it draws its label and "running" as plain text, with no spinner (2.1.340, #269) |
 | `prompt.submit` in an agent's view | not raised for a prompt typed there: only the main prompt box's prompts are (2.1.340, #272). Nothing can be added to what the person sends an agent |
 | `$.model.complete({ from: { agentId } })` | one request after that agent's conversation, from its cache, no tool, nothing in its view: 1.3–2.0 s, ~47k tokens read and a few hundred written per call (2.1.340, #272). Refused for an agent past the 16 that answered last or silent since a compaction (types) |
 | A thread agent's cache after a break | after 13 min idle, with the main chat in use meanwhile, its next turn read the shared prefix (~43k) from the cache and wrote only its own part (~5k) (2.1.340, #272) |
