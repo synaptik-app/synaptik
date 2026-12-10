@@ -79,8 +79,10 @@ worth sending, or infer intent. The agent interprets.
 failure must leave plain Claude Code rendering — never a half-drawn transcript.
 
 **Hold no state the conversation depends on.** Blocks are derived at render time;
-nothing is written into the conversation. Disabling mid-flow costs only the
-review in progress; a thread's agent stays an ordinary agent (D52).
+nothing is written into the conversation. The tray and the threads live in
+memory: a mod reload keeps them, a resume starts without them (D52, #276).
+Disabling mid-flow costs only the review in progress; a thread's agent stays an
+ordinary agent.
 
 **No tool hooks.** The mod reads what the transcript already holds and never
 gates, modifies or executes a tool call. See `decisions/00-principles.md` P3.
