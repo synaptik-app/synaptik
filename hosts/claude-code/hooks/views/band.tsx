@@ -27,12 +27,19 @@ export type BandModel = {
   actionElement?: RenderNode
   isNavigatorShown: boolean
   entryKey: string
+  // The press that opens a thread's agent view, which a press in the reply
+  // can't (D52): the selected part's thread, or the one a discuss from the reply
+  // just started. Only the latter takes the ring first, so the entry key and ⏎
+  // open it; otherwise the entry key starts the review, and ← reaches it.
+  offer?: string
+  isOfferFocused?: boolean
 }
 
 export function BandView(
   { Box, Text, Button }: Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>,
   m: BandModel,
   onOpen: () => unknown,
+  onOffer: () => unknown = () => undefined,
 ) {
   // The tree beneath may hold Claude Code's own drawing (an engine node), and an
   // engine node under a Box with `width` is refused — the whole band then falls
@@ -61,6 +68,12 @@ export function BandView(
               )}
             </Text>
           ))}
+        {m.offer && (
+          <Box flexDirection="row">
+            <Text dimColor>{NEST}</Text>
+            <Button key="open-thread" plain {...(m.isOfferFocused ? { autoFocus: true as const } : {})} label={m.offer} onPress={onOffer} />
+          </Box>
+        )}
         {m.actionElement ? (
           m.actionElement
         ) : m.isNavigatorShown ? (
@@ -155,6 +168,48 @@ export function BandKeysView(
           <Button key={generational(END_REVIEW, m.generation)} plain {...(m.hasHotkeys ? { hotkey: 'q' } : {})} label="end review" onPress={() => actions.end()} />
         </Box>
       )}
+    </Box>
+  )
+}
+
+// The band under a thread's agent view (D52): the thread's line, the way back to
+// the reply, and the include switch once the thread has answered (#270), with
+// its note while a summary is being asked.
+export type ThreadBandModel = {
+  beneath: RenderElement | null | undefined
+  columns: number
+  // The thread's agent label: where, and what.
+  label: string
+  hasSwitch: boolean
+  included: boolean
+  note?: string
+}
+
+export type ThreadBandActions = {
+  back: () => unknown
+  toggle: () => unknown
+}
+
+export function ThreadBandView(
+  { Box, Text, Button }: Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>,
+  m: ThreadBandModel,
+  actions: ThreadBandActions,
+) {
+  return (
+    <Box flexDirection="column">
+      {m.beneath}
+      <Box flexDirection="column" width={m.columns} marginTop={1}>
+        <Text wrap="truncate">
+          Synaptik <Text dimColor>{m.label}</Text>
+        </Text>
+        <Box flexDirection="row">
+          <Text dimColor>{NEST}</Text>
+          <Button key="thread-back" autoFocus label="◂ back" onPress={actions.back} />
+          {m.hasSwitch && <Text> </Text>}
+          {m.hasSwitch && <Button key="thread-include" label={m.included ? '✓ include in review' : '○ include in review'} onPress={actions.toggle} />}
+          {m.note && <Text dimColor>{` · ${m.note}`}</Text>}
+        </Box>
+      </Box>
     </Box>
   )
 }

@@ -12,7 +12,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Mark } from '../types'
 import { lineKey, partCounts, partsOf, quote, segment } from '../src/blocks'
-import { grows, lastTurn, lastTurnText } from '../src/turn'
+import { grows, lastTurn } from '../src/turn'
 import { compile as compileTray, GLYPH, PARTLY, preview, THREAD_GLYPH } from '../src/compile'
 import { clear as clearMark, clearBlock, draftComment, dropComment, EMPTY, finishComment as finishTrayComment, lineMarks, newlyMarked, toggle as toggleMark } from '../src/tray'
 import type { Part, Tray } from '../src/tray'
@@ -22,37 +22,28 @@ import { blockCounter } from '../src/counter'
 import { classicRows, clip, drawnRows, minimap } from '../src/layout'
 import { glyphCounts } from '../src/tally'
 import { decorate } from '../src/decorate'
-import { agentLine, CANCELLED_LINE, endedLine, isAutoMode, NOT_FORKED_LINE, NOT_NOW_LINE, notStartedLine, refusalWords, thinkingLine, toolStep } from '../src/waiting'
-import type { AgentNow } from '../src/waiting'
 import {
-  AGENT_WORDS,
-  agentPrompt,
+  agentLabel,
   anchorOf,
   clearedThreads,
+  fateLabel,
+  firstPrompt,
+  hasAnswer,
   hasThread,
   markFirst,
   needsSummary,
-  hasAnswer,
   NEW_THREAD,
-  noticeAbout,
-  parseAnswer,
-  reportPrompt,
-  reportState,
-  reportStatus,
-  rewordedNotice,
+  offerLabel,
+  parseSummary,
+  quoted,
   summaries,
-  summaryPrompt,
-  threadPrompt,
-  answerBeforeQueued,
-  queuedOf,
-  sendQueued,
+  summaryRequest,
   typedInView,
-  unforked,
-  withoutQueued,
-  withAnswer,
-  withoutReport,
+  withSummary,
+  withTurn,
 } from '../src/threads'
-import type { AgentState, Anchor, Thread } from '../src/threads'
+import type { Anchor, Thread } from '../src/threads'
+import { forPane, rowRecord } from '../src/pane'
 import {
   BAND_COMMENT_PREFIX,
   BULLET,
@@ -75,8 +66,7 @@ import {
 import { ClassicView, EmptyView } from './views/navigator'
 import type { NavigatorActions } from './views/navigator'
 import { ReplyView } from './views/reply'
-import { BandKeysView, BandView } from './views/band'
-import { threadAgentSkipKey, threadAgentStartKey, threadFieldKey, threadStopKey, threadSwitchKey, ThreadView } from './views/thread'
+import { BandKeysView, BandView, ThreadBandView } from './views/band'
 
 const isOn = atom({ plugin: 'synaptik', key: 'isOn' } as const, true)
 const isWorking = atom({ plugin: 'synaptik', key: 'isWorking' } as const, false)
@@ -315,9 +305,10 @@ async function adoptLastReply($: EngineInterface) {
     const count = segment(text).filter(s => s.isBlock).length
     await update($, selected, () => Math.max(0, count - 1))
     await writeTray($, () => EMPTY)
-    for (const key of Object.keys(await read($, threads))) void $.ui.close({ id: threadPane(key) }).catch(() => undefined)
-    await update($, threads, () => ({}))
-    threadFocus.clear()
+    // A new reply discards the review's threads (D24, #194); their agents stay
+    // Claude Code's, their reports kept out of the main conversation.
+    await writeThreads($, () => ({}))
+    offered = undefined
     await update($, isCommenting, () => false)
     held = { review: { ...START, selected: Math.max(0, count - 1), epoch: held.review.epoch + 1 }, acked: held.acked }
     holder = undefined
@@ -531,7 +522,8 @@ async function blockCount($: EngineInterface): Promise<number> {
 async function applyAction($: EngineInterface, a: Action) {
   if (a.kind === 'end') return releaseReview($)
   if (a.kind === 'mark') return toggle($, a.index, a.verb)
-  if (a.kind === 'discuss') return openThread($, a.index)
+  // Only a press on the band is the person's own, which may switch the view.
+  if (a.kind === 'discuss') return openThread($, a.index, holder === 'band')
   if (a.kind === 'comment') {
     const { index, text } = a
     await writeTray($, tray => finishTrayComment(draftComment(tray, index, text), index))
@@ -543,7 +535,7 @@ async function applyAction($: EngineInterface, a: Action) {
     await writeTray($, tray => (typeof index === 'number' ? clearBlock(tray, index, hasOwnThread) : clearMark(tray, index)))
     // The threads stay, out of the review (SPEC §5: clearing never destroys).
     if (cleared.length > 0) {
-      await update($, threads, now => ({ ...now, ...Object.fromEntries(cleared.map(key => [key, { ...now[key]!, included: false, isIncludeSet: true }])) }))
+      await writeThreads($, now => ({ ...now, ...Object.fromEntries(cleared.map(key => [key, { ...now[key]!, included: false, isIncludeSet: true }])) }))
     }
   } else {
     const { index } = a
@@ -635,34 +627,44 @@ async function bandComment($: EngineInterface, text: string, isDone: boolean) {
   $.ui.invalidate('ui.render')
 }
 
-// --- Threads (SPEC §8, D45): one pane per block, each message a fork.
+// --- Threads (SPEC §8, D52): each a fork agent of its own, talked to in its
+// view. Its summary and verdict are asked apart from it, after each of its turns.
 
-const THREAD_PREFIX = 'synaptik-thread-'
-// A pane id takes no dot, so a line's key ("3.5") is spelled with _ in it.
-const threadPane = (key: string) => `${THREAD_PREFIX}${key.replace('.', '_')}`
-const threadKeyOf = (id: string) => id.slice(THREAD_PREFIX.length).replace('_', '.')
-// Which element of each thread's pane holds the keyboard, as its focus moves say.
-const threadFocus = new Map<string, string | undefined>()
-// The thread panes open now: an answer landing in a closed one writes its summary.
-const openThreads = new Set<string>()
-// Threads whose summary is being written, which the band names.
+// Synaptik's thread agents, by id: the thread each holds, and the reply it was
+// started on. Kept past a new reply, which discards the thread from the review
+// but not the agent: its reports stay out of the main conversation all the same.
+const threadAgents = new Map<string, { key: string; reply: string }>()
+// The agents the person has written to: an agent's first turn, before that, is
+// its "ready" line, not part of the thread.
+const spoken = new Set<string>()
+// Threads whose agent is being started, so a second discuss meanwhile starts no
+// second one.
+const startingThreads = new Set<string>()
+// Threads whose summary is being asked, which the band names (`writing…`), and
+// how many asks each has had, so only the latest one lands.
 const summarizing = new Set<string>()
-
-// Synaptik's own agents (D51), by id: the thread that started each, and its
-// words in the agent list. Kept past a new reply, which discards the thread
-// but not the agent: its notices stay out of the main conversation all the
-// same. A reload keeps the threads, so their agents are claimed again from them.
-const ownAgents = new Map<string, { key: string; reply: string; label: string }>()
-// Threads whose agent is being started: a second answer asking for one, while
-// the summary is written or spawn runs, starts no second agent.
-const startingAgents = new Set<string>()
-// The agent whose transcript is on screen, as the band last said; none for
-// the main conversation's.
+const summaryAsks = new Map<string, number>()
+// A summary request that takes longer than this is cut (D52).
+const SUMMARY_GIVES_UP_MS = 30_000
+// The agent whose transcript is on screen, as the band last said; none for the
+// main conversation's.
 let viewedAgent: string | undefined
+// The thread a discuss from the reply started or found: the band offers to open
+// it, since a press in the reply can't switch the view (D52).
+let offered: string | undefined
+// The thread the band offers as last drawn: the one just discussed from the
+// reply, or else the selected part's.
+let bandOffer: string | undefined
+// Each thread agent's newest row of its own, as its view last drew it: its
+// latest answer, or its "ready" line before that. An opened view is scrolled to
+// it, so it shows the thread, not the main conversation's history above it.
+const newestRow = new Map<string, string>()
+// How long the view takes to draw its rows once switched to.
+const VIEW_DRAWN_MS = 150
 
-// A block's margin glyph for its thread: ❝ while it is in the review, an agent
-// or not (D51). An excluded thread shows nothing, as a cleared comment shows no
-// ✎; d still reopens it (#238).
+// A block's margin glyph for its thread: ❝ while it is in the review. An
+// excluded thread shows nothing, as a cleared comment shows no ✎; discuss still
+// reopens it (#238).
 function threadGlyph(all: Readonly<Record<string, Thread>>, key: number | string): string | undefined {
   return hasThread(all, key) && all[String(key)]?.included ? THREAD_GLYPH : undefined
 }
@@ -684,594 +686,235 @@ async function threadAnchor($: EngineInterface, key: string): Promise<Anchor | u
   return block === undefined ? undefined : anchorOf(block, key)
 }
 
+// The threads live in $.state, which a mod reload keeps; a resume starts
+// without them (#276).
+async function writeThreads($: EngineInterface, change: (all: Record<string, Thread>) => Record<string, Thread>) {
+  await update($, threads, change)
+}
+
 async function changeThread($: EngineInterface, key: string, change: (t: Thread) => Thread) {
   const isMarked = (await read($, marks))[key] !== undefined
-  await update($, threads, all => ({ ...all, [key]: markFirst(change(all[key] ?? NEW_THREAD), isMarked) }))
-  const t = (await read($, threads))[key]
-  if (t && t.pending > 0) {
-    if (!pendingSince.has(key)) pendingSince.set(key, Date.now())
-  } else pendingSince.delete(key)
-  if (t && (t.pending > 0 || t.agent?.state === 'working')) startWaiting($)
-  $.ui.invalidate('ui.render')
-  void toThreadEnd($, key)
-}
-
-// --- The pane's waiting line (#234): a spinner while a thread waits for its
-// answer, or while its agent works, with what the agent is doing.
-
-// When each thread's answer was asked for, by thread.
-const pendingSince = new Map<string, number>()
-// Each working agent as Claude Code's agent list last had it: what it is doing,
-// since when, its tokens.
-const agentsNow = new Map<string, AgentNow>()
-// When each agent's current run began: its spawn, or its resume. Claude Code's
-// `startTime` is when the agent first started, which a resumed run isn't.
-const runSince = new Map<string, number>()
-let waitingTimer: { cancel: () => void } | undefined
-// An answer still pending after this long stops keeping the timer going: one
-// that never resolves would otherwise redraw everything for the session (D33).
-const WAITING_GIVES_UP_MS = 10 * 60_000
-let agentsReadAt = 0
-const WAITING_TICK_MS = 200
-const AGENTS_READ_MS = 1000
-
-// One timer for every pane: it redraws while anything waits, and stops when
-// nothing does, so an idle session redraws nothing.
-function startWaiting($: EngineInterface) {
-  if (waitingTimer) return
-  try {
-    waitingTimer = $.clock.every(WAITING_TICK_MS, () => void tickWaiting($).catch(err => observe(`waiting tick failed: ${String(err)}`)))
-  } catch (err) {
-    observe(`waiting timer not started: ${String(err)}`)
-  }
-}
-
-// An agent's latest tool call, from the newest rows of its transcript.
-async function latestStep($: EngineInterface, id: string): Promise<string | undefined> {
-  const rows = await $.session.messages({ agentId: id, last: 8 }).catch(() => undefined)
-  if (!Array.isArray(rows)) return undefined
-  const call = rows.flatMap(r => r.toolUses).at(-1)
-  return call ? toolStep(call.tool, call.input) : undefined
-}
-
-async function tickWaiting($: EngineInterface) {
-  const entries = Object.entries(await read($, threads))
-  const now = Date.now()
-  const working = entries.filter(([, t]) => t.agent?.state === 'working')
-  // The agents Claude Code lists as running, read again about once a second:
-  // one that stopped, or is gone, drops out with its old step.
-  if (working.length > 0 && now - agentsReadAt >= AGENTS_READ_MS) {
-    agentsReadAt = now
-    const running = (await $.agent.list()).filter(a => ownAgents.has(a.id) && a.taskStatus === 'running')
-    agentsNow.clear()
-    for (const a of running) {
-      agentsNow.set(a.id, { label: a.label, description: a.description, startTime: runSince.get(a.id) ?? a.startTime, tokenCount: a.tokenCount, step: await latestStep($, a.id) })
-    }
-  }
-  // Only a real wait keeps the timer: an answer pending for less than its
-  // limit, or an agent Claude Code lists as running.
-  const isWaiting =
-    entries.some(([key, t]) => t.pending > 0 && now - (pendingSince.get(key) ?? now) < WAITING_GIVES_UP_MS) ||
-    working.some(([, t]) => agentsNow.has(t.agent!.id) || now - (runSince.get(t.agent!.id) ?? 0) < AGENTS_READ_MS * 2)
-  if (!isWaiting) {
-    waitingTimer?.cancel()
-    waitingTimer = undefined
-    return
-  }
+  await writeThreads($, all => ({ ...all, [key]: markFirst(change(all[key] ?? NEW_THREAD), isMarked) }))
   $.ui.invalidate('ui.render')
 }
 
-// The pane's window to its end: a pane keeps its offset as the thread grows, so
-// the newest answer and the field would fall below it. Scrolled once the change
-// is drawn: right after it, the window still measures the old tree.
-const THREAD_REDRAW_MS = 80
-// The person's answer to "Start an agent on these tasks?": start it, or not now,
-// which the thread keeps as a line; nothing more happens until they write.
-async function answerAgentAsk($: EngineInterface, key: string, isStart: boolean) {
-  const t = (await read($, threads))[key]
-  if (!t?.isAgentAsked) return
-  observe(`thread ${key} agent asked: ${isStart ? 'start' : 'not now'}`)
-  await changeThread($, key, now => ({
-    ...now,
-    isAgentAsked: false,
-    messages: isStart ? now.messages : [...now.messages, { role: 'status', text: NOT_NOW_LINE }],
-  }))
-  if (isStart) await startAgent($, key)
-  void focusField($, key)
+// The thread whose agent is on screen, if it is one of Synaptik's and belongs to
+// the reply under review.
+async function viewedThread($: EngineInterface): Promise<{ key: string; id: string; thread: Thread } | undefined> {
+  const own = viewedAgent ? threadAgents.get(viewedAgent) : undefined
+  if (!own || !viewedAgent || (await read($, lastText)) !== own.reply) return undefined
+  const thread = (await read($, threads))[own.key]
+  return thread?.agentId === viewedAgent ? { key: own.key, id: viewedAgent, thread } : undefined
 }
 
-// --- Cancelling a thread's answer (#240). A fork can't be stopped, so the
-// answers asked for before a cancel are thrown away when they land; the request
-// still runs, and is billed.
-
-// How many times each thread's answers were cancelled: an answer asked for
-// before the latest is thrown away.
-const cancels = new Map<string, number>()
-
-const isCancelled = (key: string, asked: number) => (cancels.get(key) ?? 0) !== asked
-
-// ◼ cancel: the pending answers are cancelled, the thread says so, and the
-// person's last question is back in the field to edit.
-async function cancelAnswers($: EngineInterface, key: string) {
-  const t = (await read($, threads))[key]
-  if (!t || t.pending === 0) return
-  cancels.set(key, (cancels.get(key) ?? 0) + 1)
-  asking.delete(key)
-  observe(`thread ${key}: ${t.pending} answer(s) cancelled`)
-  // The queued messages come back, a line each, out of the queue; with none,
-  // the last question. Nothing when the answer cancelled was to an agent's
-  // report.
-  // What the field holds already stays: a click on ◼ cancel can bring the queue
-  // back into it first (the ui.focus hook).
-  // The queued lines come first, then what was being typed, a line each: nothing
-  // the person wrote is lost.
-  const held = fieldText.get(key)
-  const queued = queuedOf(t)
-  const last = withoutQueued(t).messages.at(-1)
-  const draft = queued.length > 0 ? [...queued, ...(held ? [held] : [])].join('\n') : held || (last?.role === 'person' ? last.text : undefined)
-  if (draft) fieldText.set(key, draft)
-  await changeThread($, key, now => ({
-    ...withoutQueued(now),
-    pending: 0,
-    messages: [...withoutQueued(now).messages, { role: 'status', text: CANCELLED_LINE }],
-    inputSeq: now.inputSeq + 1,
-    draft,
-  }))
-  void focusField($, key)
-}
-
-// The field, drawn again under a new key on each send, takes the keyboard back:
-// autoFocus applies only when the pane itself takes it, so the person could not
-// type again, or press Ctrl+C, until they clicked (#240).
-async function focusField($: EngineInterface, key: string) {
-  try {
-    await $.clock.sleep(THREAD_REDRAW_MS)
-    const pane = threadPane(key)
-    const field = threadFieldKey(pane, (await read($, threads))[key]?.inputSeq ?? 0)
-    const moved = await $.ui.focus({ requestId: pane, key: field })
-    if (!('deny' in moved && moved.deny)) threadFocus.set(pane, field)
-    observe(`thread ${key} field focused: ${JSON.stringify(moved)}`)
-  } catch (err) {
-    observe(`thread ${key} field not focused: ${String(err)}`)
-  }
-}
-
-async function toThreadEnd($: EngineInterface, key: string) {
-  try {
-    await $.clock.sleep(THREAD_REDRAW_MS)
-    const scrolled = await $.ui.scroll({ in: threadPane(key), to: 'end' })
-    observe(`thread ${key} to its end: ${JSON.stringify(scrolled)}`)
-  } catch (err) {
-    observe(`thread ${key} to its end: ${String(err)}`)
-  }
-}
-
-// d or ❝ discuss on a block: its pane, with the keyboard in the field. The
-// review lets go, since the keyboard can't come back to it (D45).
-async function openThread($: EngineInterface, index: number | string) {
-  const key = String(index)
+// The block's thread agent: its own while Claude Code still lists it, else a new
+// one, started with the thread so far when it replaces one that was dropped.
+async function threadAgentFor($: EngineInterface, key: string, isReplacing = false): Promise<string | undefined> {
   const anchor = await threadAnchor($, key)
-  if (anchor === undefined) return
-  // Its pane already open behind another tab: opening an open id only retitles it,
-  // and raising it needs the prompt to hold the keys, which the reply does now.
-  // Closed and opened again, it comes up as a new pane does, as the last tab.
-  if (openThreads.has(key)) await $.ui.close({ id: threadPane(key) }).catch(() => undefined)
-  let opened
-  try {
-    opened = await $.ui.open({ id: threadPane(key), title: `${THREAD_GLYPH} ${quote(anchor.part?.text ?? anchor.block, 6)}`, focus: true, closeOnEscape: true })
-  } catch (err) {
-    observe(`thread ${key} open failed: ${String(err)}`)
-    return $.ui.toast("couldn't open the thread")
-  }
-  observe(`thread ${key} open ${JSON.stringify(opened)}`)
-  // Open but undrawn. From the reply the open isn't the person's own (a Client's
-  // post), so a narrow terminal leaves it waiting; a press on the band's d counts
-  // as theirs (#146). Closed again, so it doesn't appear later on its own when the
-  // terminal widens.
-  if (!opened.isPlaced) {
-    await $.ui.close({ id: threadPane(key) }).catch(() => undefined)
-    return $.ui.toast(`too narrow to open from the reply: ${ENTRY_CHORD}, then d on the band`)
-  }
-  openThreads.add(key)
-  releaseReview($)
-  void toThreadEnd($, key)
-}
-
-// Threads whose answer to the person's message is being written: a message
-// sent meanwhile waits in the queue (#245). An answer to an agent's report
-// isn't counted: the person's messages and the agent's aren't ordered.
-const asking = new Set<string>()
-// What each thread's field holds as the person types, so ↑ pulls the queue back
-// only into an empty one.
-const fieldText = new Map<string, string>()
-
-// --- The session's permission mode (#225), for whether the thread's agent
-// starts at once (auto mode) or once the person confirms it. Claude Code tells
-// it to the settings hooks of each prompt and each turn's end (read here,
-// passed on unchanged); no event tells of Shift+Tab, but the prompt's hint line
-// is drawn again when the mode changes, and a change seen there since the last
-// reading leaves it unknown until the next.
-let modeRead: string | undefined
-// Whether the hint line named a mode other than the default's (its
-// "shift+tab to cycle"), now and at the last reading.
-let hintMarked: boolean | undefined
-let hintMarkedAtRead: boolean | undefined
-
-function readMode(mode: string | undefined) {
-  if (!mode) return
-  modeRead = mode
-  hintMarkedAtRead = hintMarked
-}
-
-// In auto mode for sure: the last reading said so, and Shift+Tab hasn't changed
-// it since. Any doubt means asking.
-const isAutoNow = () => isAutoMode(modeRead, hintMarked, hintMarkedAtRead)
-
-async function sendInThread($: EngineInterface, key: string, text: string) {
-  if (!text.trim()) return
-  fieldText.delete(key)
-  // The answer to their last message is on its way: this one waits for it.
-  // Checked and claimed before any await, so two sends can't both go out.
-  // A question waiting on the agent's start goes in the same change: the person
-  // wrote instead, which counts as not now (#225).
-  if (asking.has(key)) {
-    await changeThread($, key, t => ({ ...t, messages: [...t.messages, { role: 'person', text, queued: true }], inputSeq: t.inputSeq + 1, draft: undefined, isAgentAsked: false }))
-    void focusField($, key)
-    return
-  }
-  asking.add(key)
-  const prior = (await read($, threads))[key] ?? NEW_THREAD
-  await changeThread($, key, t => ({ ...t, messages: [...t.messages, { role: 'person', text }], pending: t.pending + 1, inputSeq: t.inputSeq + 1, draft: undefined, isAgentAsked: false }))
-  void focusField($, key)
-  await askThread($, key, prior, text)
-}
-
-// The queue back into the field, a line each, out of the queue, to edit and send
-// as one text (#245).
-async function queueBackToField($: EngineInterface, key: string) {
-  const t = (await read($, threads))[key]
-  const queued = t ? queuedOf(t) : []
-  if (queued.length === 0) return
-  const draft = queued.join('\n')
-  fieldText.set(key, draft)
-  observe(`thread ${key}: ${queued.length} queued message(s) back in the field`)
-  await changeThread($, key, now => ({ ...withoutQueued(now), inputSeq: now.inputSeq + 1, draft }))
-  void focusField($, key)
-}
-
-// One answer to the person: the fork, asked over the thread as it was before
-// their message (`prior`). Once it lands, everything queued meanwhile goes out
-// together, as one message a line each, asked over the thread with this answer.
-async function askThread($: EngineInterface, key: string, prior: Thread, text: string) {
-  const anchor = await threadAnchor($, key)
-  if (anchor === undefined) return void asking.delete(key)
-  asking.add(key)
-  // The mode as the question is asked: the answer's words and what follows them
-  // both go by it, so a change meanwhile can't split them.
-  const isAuto = isAutoNow()
-  const prompt = threadPrompt(anchor, prior, text, isAuto)
-  const asked = cancels.get(key) ?? 0
+  if (anchor === undefined) return undefined
   const reply = await read($, lastText)
-  let batch: { prior: Thread; text: string } | undefined
-  // Nothing to fork yet: no turn has finished since the session started or
-  // resumed. The question goes back to the field, the thread says why (#195).
-  let isUnforked = false
-  // Whatever happens, the message stops waiting: a thread stuck waiting would
-  // never be summarised.
-  let answer = '(no answer: something went wrong, send it again)'
+  const t = (await read($, threads))[key] ?? NEW_THREAD
+  // A known agent is kept: an ended one isn't in `$.agent.list()`, yet its view
+  // still opens. Only the view's own refusal says it was dropped (viewThread).
+  if (t.agentId && !isReplacing) {
+    threadAgents.set(t.agentId, { key, reply })
+    return t.agentId
+  }
+  if (startingThreads.has(key)) return undefined
+  startingThreads.add(key)
   try {
-    const r = await forkThread($, prompt)
-    observe(`thread ${key} fork: ${r.isAnswered ? `${r.usage.input_tokens} in, ${r.usage.cache_read_input_tokens} cached, ${r.usage.output_tokens} out` : r.reason}`)
-    answer = r.isAnswered ? r.text : `(${noAnswer(r.reason)})`
-    isUnforked = !r.isAnswered && r.reason === 'nothing-to-fork'
+    const label = agentLabel(anchor, key)
+    const spawned = await $.agent.spawn({ prompt: firstPrompt(anchor, t), description: label, subagentType: 'fork' })
+    observe(`thread ${key} agent: ${JSON.stringify(spawned)}${isReplacing ? ` (replacing ${t.agentId}, dropped)` : ''}`)
+    if (spawned.deny) {
+      $.ui.toast(`couldn't start the thread: ${spawned.deny}`)
+      return undefined
+    }
+    // The id is core's to give, and may be missing: then it is the newest agent
+    // listed under this label that isn't one of Synaptik's already.
+    const id =
+      spawned.agentId ??
+      (await $.agent.list())
+        .filter(a => a.description === label && !threadAgents.has(a.id))
+        .sort((x, y) => y.startTime - x.startTime)[0]?.id
+    if (!id) {
+      $.ui.toast("couldn't start the thread: Claude Code didn't report it")
+      return undefined
+    }
+    threadAgents.set(id, { key, reply })
+    await changeThread($, key, now => ({ ...now, agentId: id }))
+    return id
+  } catch (err) {
+    observe(`thread ${key} agent failed: ${String(err)}`)
+    $.ui.toast("couldn't start the thread")
+    return undefined
   } finally {
-    if (isUnforked && !isCancelled(key, asked)) {
-      asking.delete(key)
-      if ((await read($, lastText)) === reply) {
-        // What was typed meanwhile stays, after the question: nothing the
-        // person wrote is lost.
-        const held = fieldText.get(key)
-        let draft = ''
-        await changeThread($, key, t => {
-          const back = unforked(t, prior.messages.length, NOT_FORKED_LINE)
-          draft = [back.draft, held].filter(Boolean).join('\n')
-          return { ...back.thread, draft }
-        })
-        if (draft) fieldText.set(key, draft)
-        void focusField($, key)
-      }
-      return
-    }
-    // A new reply meanwhile discarded the thread: the answer has nowhere to go.
-    // Cancelled while it was written, it is thrown away (#240), and the cancel
-    // already ended the wait. Landing, it goes before what is queued.
-    // With messages queued, they are sent, and pending, in the same change as
-    // the answer: nothing in between sees a thread with no answer on its way.
-    if (!isCancelled(key, asked)) {
-      if ((await read($, lastText)) === reply) {
-        await changeThread($, key, t => {
-          const answered = answerBeforeQueued(t, answer)
-          const queued = queuedOf(answered)
-          if (queued.length === 0) return answered
-          batch = { prior: withoutQueued(answered), text: queued.join('\n') }
-          return { ...sendQueued(answered), pending: answered.pending + 1 }
-        })
-      }
-      if (!batch) asking.delete(key)
-    }
+    startingThreads.delete(key)
   }
-  if ((await read($, lastText)) !== reply || isCancelled(key, asked)) return
-  if (batch) {
-    const next: { prior: Thread; text: string } = batch
-    observe(`thread ${key}: ${next.text.split('\n').length} queued message(s) sent`)
-    void askThread($, key, next.prior, next.text).catch(err => observe(`thread ${key} queue failed: ${String(err)}`))
-  }
-  // What it carries for the agent goes at once, and an agent the person asked
-  // for starts: they chose either when they sent the message it answers (D51).
-  const { toAgent, startsAgent } = parseAnswer(answer)
-  const agent = (await read($, threads))[key]?.agent
-  if (toAgent && agent) await sendToAgent($, agent.id, toAgent)
-  // Proposed: started at once in auto mode, else asked of the person (#225).
-  if (startsAgent && !agent) {
-    observe(`thread ${key} agent proposed, ${isAuto ? 'auto mode: started' : `mode ${modeRead ?? 'unknown'}: asked`}`)
-    if (isAuto) await startAgent($, key).catch(err => observe(`thread ${key} agent failed: ${String(err)}`))
-    else await changeThread($, key, t => ({ ...t, isAgentAsked: true }))
-  }
-  // The answer brought the summary and the switch's default: the review follows.
-  await suggestTray($)
-  // Included and the answer came without a summary: closed while it waited (the
-  // close couldn't write it), or switched on while it waited (the message, sent
-  // while off, asked for none). Written now, or it would wait for the close.
-  await summarize($, key).catch(err => observe(`thread ${key} summary failed: ${String(err)}`))
 }
 
-// On close: the summary that goes into the review, if the thread changed since.
-async function summarize($: EngineInterface, key: string) {
+// The agent's view, on the person's own press, asked first, before anything
+// slower. A just-started agent can take a moment to appear in the tasks list,
+// which the view needs: tried again briefly. One Claude Code dropped is
+// replaced, its prompt carrying the thread so far. A press that isn't the
+// person's is refused at once.
+async function viewThread($: EngineInterface, key: string, id: string, isRetry = false): Promise<boolean> {
+  for (let attempt = 1; attempt <= 30; attempt += 1) {
+    const viewed = await $.ui.view({ agentId: id }).catch((err: unknown) => ({ deny: String(err) }))
+    if (!viewed.deny) {
+      observe(`thread ${key} view: opened${attempt > 1 ? ` (try ${attempt})` : ''}`)
+      if (offered === key) offered = undefined
+      releaseReview($)
+      await toNewestRow($, key, id)
+      return true
+    }
+    if (attempt === 1) observe(`thread ${key} view: ${viewed.deny}`)
+    if (viewed.deny.includes('person')) return false
+    // Gone: Claude Code dropped it, or a resume left it behind ("cannot be
+    // opened"). One just started is listed; one that isn't is replaced.
+    const isGone = viewed.deny.includes('no agent') || !(await $.agent.list()).some(a => a.id === id)
+    if (isGone && !isRetry) {
+      const replaced = await threadAgentFor($, key, true)
+      return replaced ? viewThread($, key, replaced, true) : false
+    }
+    await $.clock.sleep(100)
+  }
+  return false
+}
+
+// The opened view scrolled to the thread's newest row, once drawn: still within
+// the person's press, which a scroll needs.
+async function toNewestRow($: EngineInterface, key: string, id: string) {
+  await $.clock.sleep(VIEW_DRAWN_MS).catch(() => undefined)
+  const row = newestRow.get(id)
+  if (!row) return observe(`thread ${key} view: no row of its own drawn yet`)
+  const scrolled = await $.ui.scroll({ to: { requestId: row }, block: 'end' }).catch((err: unknown) => ({ deny: String(err) }))
+  observe(`thread ${key} view to its newest row: ${JSON.stringify(scrolled)}`)
+}
+
+// d or ❝ discuss: the block's thread agent, started or found. Pressed on the
+// band, its view opens at once; from the reply the band offers it (D52). The
+// classic renderer has no threads.
+async function openThread($: EngineInterface, index: number | string, isPersonsPress: boolean) {
+  if (!isFullscreen) return $.ui.toast('threads are fullscreen only')
+  const key = String(index)
+  const id = await threadAgentFor($, key)
+  if (!id) return
+  if (isPersonsPress && (await viewThread($, key, id))) return
+  offered = key
+  $.ui.invalidate('ui.render')
+}
+
+// The band's `▸ open its thread`, pressed.
+async function openOffered($: EngineInterface) {
+  const key = bandOffer
+  observe(`thread offer pressed: ${key ?? '(none)'}`)
+  if (key === undefined) return
+  const known = (await read($, threads))[key]?.agentId
+  const id = known ?? (await threadAgentFor($, key))
+  if (id) await viewThread($, key, id)
+}
+
+// The person wrote to a thread's agent in its view: their message joins the
+// thread.
+async function onTypedToThread($: EngineInterface, id: string, text: string) {
+  const own = threadAgents.get(id)
+  if (!own || !text) return
+  spoken.add(id)
+  if ((await read($, lastText)) !== own.reply || (await read($, threads))[own.key]?.agentId !== id) return
+  await changeThread($, own.key, t => withTurn(t, 'person', text))
+}
+
+// One of a thread agent's turns ended with an answer: it joins the thread, and
+// its summary and verdict are asked. Its first turn, its "ready" line, before
+// the person wrote, isn't the thread's.
+async function onThreadTurn($: EngineInterface, id: string, answer: string) {
+  const own = threadAgents.get(id)
+  if (!own) return
+  if (!spoken.has(id)) {
+    observe(`thread ${own.key}: its agent is ready`)
+    // Kept with the thread, so its view draws the block above it after a mod reload.
+    if ((await read($, lastText)) === own.reply && (await read($, threads))[own.key]?.agentId === id) {
+      await changeThread($, own.key, t => ({ ...t, ready: answer.trim() }))
+    }
+    return
+  }
+  if ((await read($, lastText)) !== own.reply || (await read($, threads))[own.key]?.agentId !== id) return
+  await changeThread($, own.key, t => withTurn(t, 'agent', answer))
+  if (await read($, isOn)) void askSummary($, own.key)
+}
+
+// The summary and verdict, asked after the agent's own conversation in one
+// request from its cache, with no tool and nothing in its view (D52). It runs
+// apart from the hook that heard the turn end, and is cut after a while; one
+// that fails leaves the last summary as it was.
+async function askSummary($: EngineInterface, key: string) {
   const t = (await read($, threads))[key]
   const anchor = await threadAnchor($, key)
-  if (!t || anchor === undefined || !needsSummary(t)) return
-  const at = t.messages.length
+  const id = t?.agentId
+  if (!t || !id || anchor === undefined || !hasAnswer(t)) return
+  const ask = (summaryAsks.get(key) ?? 0) + 1
+  summaryAsks.set(key, ask)
+  const at = t.turns.length
   const reply = await read($, lastText)
-  // The band says so while it is written: the suggestion lacks it until then.
   summarizing.add(key)
   $.ui.invalidate('ui.render')
-  const r = await forkThread($, summaryPrompt(anchor, t)).finally(() => {
-    summarizing.delete(key)
-    $.ui.invalidate('ui.render')
-  })
-  if ((await read($, lastText)) !== reply) return
-  observe(`thread ${key} summary: ${r.isAnswered ? `${r.text.split('\n').length} lines` : r.reason}`)
-  if (!r.isAnswered) return $.ui.toast("couldn't summarise the thread: open it and close it again to retry")
-  // An answer meanwhile may have brought a fresher summary: it stays.
-  await changeThread($, key, now => (now.summarizedAt > at ? now : { ...now, summary: r.text.trim(), summarizedAt: at }))
-  await suggestTray($)
-}
-
-// One fork; a call that throws (an older Claude Code, a refusal) is an answer
-// that didn't come, never a thread left waiting.
-async function forkThread($: EngineInterface, prompt: string) {
+  const controller = typeof AbortController === 'undefined' ? undefined : new AbortController()
+  if (controller) void $.clock.sleep(SUMMARY_GIVES_UP_MS).then(() => controller.abort(), () => undefined)
   try {
-    return await $.model.fork({ prompt })
+    const r = await $.model.complete({ from: { agentId: id }, prompt: summaryRequest(anchor, t) }, controller ? { signal: controller.signal } : undefined)
+    if (!r.isAnswered) return observe(`thread ${key} summary: ${r.reason}`)
+    const parsed = parseSummary(r.text)
+    observe(`thread ${key} summary: ${r.usage.cache_read_input_tokens} cached, ${r.usage.cache_creation_input_tokens} written, ${r.usage.output_tokens} out · verdict ${parsed.verdict ?? 'none'} · switch ${t.isIncludeSet ? 'set by the person' : 'the verdict\'s'}`)
+    if (summaryAsks.get(key) !== ask || (await read($, lastText)) !== reply) return
+    await changeThread($, key, now => withSummary(now, parsed, at))
+    await suggestTray($)
   } catch (err) {
-    return { isAnswered: false as const, reason: `failed: ${String(err)}` }
+    observe(`thread ${key} summary failed: ${String(err)}`)
+  } finally {
+    if (summaryAsks.get(key) === ask) summarizing.delete(key)
+    $.ui.invalidate('ui.render')
   }
-}
-
-// Why a fork gave no answer, in the person's words.
-function noAnswer(reason: string): string {
-  if (reason === 'nothing-to-fork') return 'no answer: send a prompt in the main chat first, then try again'
-  if (reason === 'api-error') return 'no answer: the request failed, send it again'
-  return `no answer: ${reason}`
 }
 
 async function toggleInclude($: EngineInterface, key: string) {
   // No switch is drawn before the first answer; a press that raced it does nothing.
-  if (!hasAnswer((await read($, threads))[key] ?? NEW_THREAD)) return
+  const t = (await read($, threads))[key] ?? NEW_THREAD
+  if (!hasAnswer(t)) return
   // Switched on, the thread is what the review sends for this part: its mark
   // goes, a comment's text kept for c, as Backspace keeps it (#238).
-  if (!(await read($, threads))[key]?.included) await writeTray($, tray => clearMark(tray, key))
-  await changeThread($, key, t => ({ ...t, included: !t.included, isIncludeSet: true }))
+  if (!t.included) await writeTray($, tray => clearMark(tray, key))
+  await changeThread($, key, now => ({ ...now, included: !now.included, isIncludeSet: true }))
   await suggestTray($)
-  // Switched on, it has to send something: a summary that is empty, or older than
-  // the thread (answered while off, with none), is written now, not on close.
-  const t = (await read($, threads))[key]
-  if (t?.included && needsSummary(t)) await summarize($, key)
+  // Switched on, it has to send something: a summary is asked at once.
+  const after = (await read($, threads))[key]
+  if (after && needsSummary(after)) await askSummary($, key)
 }
 
-// --- A thread's agent (D51): its tasks, run by a fork subagent with tools.
-
-// The person asked for an agent, and the answer started it: the summary as it
-// stands is its tasks, or the thread itself without one; the switch turns on
-// unless the person set it; then the summary is rewritten with the tasks under
-// Still on.
-async function startAgent($: EngineInterface, key: string) {
-  if (startingAgents.has(key)) return
-  startingAgents.add(key)
-  try {
-    await spawnFor($, key)
-  } finally {
-    startingAgents.delete(key)
-  }
-}
-
-async function spawnFor($: EngineInterface, key: string) {
-  const anchor = await threadAnchor($, key)
-  const reply = await read($, lastText)
-  const before = (await read($, threads))[key]
-  if (anchor === undefined || !before || before.agent || before.pending > 0) return
-  // It starts at once, on the person's word: with the summary as it stands as
-  // its tasks, or the thread itself when there is none. Whether it should run is
-  // the thread's agent's call, made in its answer; Synaptik doesn't second-guess
-  // it (P2).
-  const thread = before
-  const label = agentLabel(anchor)
-  let id: string | undefined
-  try {
-    const spawned = await $.agent.spawn({ prompt: agentPrompt(anchor, thread), description: label, subagentType: 'fork' })
-    observe(`thread ${key} agent: ${JSON.stringify(spawned)}`)
-    if (spawned.deny) return noteAgent($, key, notStartedLine(refusalWords(spawned.deny)))
-    // The id is core's to give, and may be missing: then it is the newest agent
-    // listed under this description that isn't one of Synaptik's already.
-    id =
-      spawned.agentId ??
-      (await $.agent.list())
-        .filter(a => a.description === label && !ownAgents.has(a.id))
-        .sort((x, y) => y.startTime - x.startTime)[0]?.id
-    if (!id) return noteAgent($, key, notStartedLine("Claude Code didn't report it"))
-  } catch (err) {
-    observe(`thread ${key} agent failed: ${String(err)}`)
-    return noteAgent($, key, notStartedLine(String(err)))
-  }
-  ownAgents.set(id, { key, reply, label })
-  runSince.set(id, Date.now())
-  if ((await read($, lastText)) !== reply) return
-  await changeThread($, key, t => ({ ...t, agent: { id: id!, state: 'working' }, included: t.isIncludeSet ? t.included : true }))
-  await suggestTray($)
-  void catchUp($, id)
-  void rewriteForAgent($, key, true).catch(err => observe(`thread ${key} summary failed: ${String(err)}`))
-}
-
-// A line about the agent, in its thread's history: it couldn't start, or a run
-// ended without a report (#239). A toast too when the thread's pane is closed,
-// so it isn't missed. A start that didn't happen changes nothing the summary
-// says, so a summary that was current stays so; a run that ended without a
-// report leaves its tasks undone, and the summary is due a rewrite.
-async function noteAgent($: EngineInterface, key: string, line: string, isSummaryKept = true) {
-  observe(`thread ${key} agent: ${line}`)
-  await changeThread($, key, t => {
-    const isCurrent = t.summarizedAt >= t.messages.length
-    const messages = [...t.messages, { role: 'status' as const, text: line }]
-    return { ...t, messages, summarizedAt: isSummaryKept && isCurrent ? messages.length : t.summarizedAt }
-  })
-  if (!openThreads.has(key)) $.ui.toast(line)
-}
-
-const agentLabel = (anchor: Anchor) => `Synaptik · ${quote(anchor.part?.text ?? anchor.block, 6)}`
-
-// After a reload: the threads' agents are Synaptik's again, so their reports
-// reach the thread and their notices stay out of the main conversation.
+// After a mod reload: the threads' agents are Synaptik's again.
 async function reclaimAgents($: EngineInterface) {
   const reply = await read($, lastText)
   for (const [key, t] of Object.entries(await read($, threads))) {
-    const anchor = t.agent && !ownAgents.has(t.agent.id) ? await threadAnchor($, key) : undefined
-    if (t.agent && anchor) ownAgents.set(t.agent.id, { key, reply, label: agentLabel(anchor) })
+    if (!t.agentId) continue
+    threadAgents.set(t.agentId, { key, reply })
+    if (t.turns.some(turn => turn.role === 'person')) spoken.add(t.agentId)
   }
 }
 
-// The agent's first turn can end before spawn returns its id, so its
-// turn.complete went by unclaimed: a finished one is read from its transcript.
-async function catchUp($: EngineInterface, id: string) {
-  try {
-    const info = (await $.agent.list()).find(a => a.id === id)
-    if (info?.taskStatus !== 'completed') return
-    const rows = await $.session.messages({ agentId: id })
-    if (!Array.isArray(rows)) return
-    const key = ownAgents.get(id)?.key
-    const t = key === undefined ? undefined : (await read($, threads))[key]
-    if (t?.agent?.id !== id || t.messages.some(m => m.role === 'report')) return
-    observe(`agent ${id} finished before its id came: caught up`)
-    await onAgentTurn($, id, lastTurnText(rows as Parameters<typeof lastTurnText>[0]))
-  } catch (err) {
-    observe(`agent ${id} catch-up failed: ${String(err)}`)
-  }
+// Synaptik back on: the summaries of the turns it missed.
+async function catchUpSummaries($: EngineInterface) {
+  for (const [key, t] of Object.entries(await read($, threads))) if (hasAnswer(t) && t.turns.length > t.summarizedAt) void askSummary($, key)
 }
 
-// The summary rewritten for the agent, with the tasks under Still on when it
-// starts; one fork.
-async function rewriteForAgent($: EngineInterface, key: string, isStarting: boolean) {
-  const t = (await read($, threads))[key]
-  const anchor = await threadAnchor($, key)
-  if (!t || anchor === undefined) return
-  const at = t.messages.length
-  const reply = await read($, lastText)
-  summarizing.add(key)
-  $.ui.invalidate('ui.render')
-  const r = await forkThread($, summaryPrompt(anchor, t, isStarting)).finally(() => {
-    summarizing.delete(key)
-    $.ui.invalidate('ui.render')
-  })
-  if ((await read($, lastText)) !== reply || !r.isAnswered) return
-  await changeThread($, key, now => (now.summarizedAt > at ? now : { ...now, summary: r.text.trim(), summarizedAt: at }))
-  await suggestTray($)
-}
+// What hangs under the latest reply in a thread's view (D52): the summary that
+// goes with the review, set off as a quote; or a line saying why there's none.
+const WRITING_SUMMARY = 'Writing the summary…'
 
-// One of the agent's turns ended: its answer joins the thread whole, the state
-// follows its report, and the thread answers it on its own, with the summary
-// rewritten. That answer sends the agent nothing (D51).
-async function onAgentTurn($: EngineInterface, id: string, answer: string, ms?: number) {
-  const own = ownAgents.get(id)
-  if (!own || (await read($, lastText)) !== own.reply) return
-  const key = own.key
-  const anchor = await threadAnchor($, key)
-  if (anchor === undefined || (await read($, threads))[key]?.agent?.id !== id) return
-  // Its run is over: its line, step and time go with it.
-  agentsNow.delete(id)
-  const state = reportState(answer)
-  observe(`agent ${id} reported: ${state}`)
-  await changeThread($, key, t => ({
-    ...t,
-    agent: { id, state },
-    messages: [...t.messages, { role: 'report', text: answer.trim(), ...(ms === undefined ? {} : { ms }) }],
-    pending: t.pending + 1,
-  }))
-  const thread = (await read($, threads))[key]!
-  const asked = cancels.get(key) ?? 0
-  let reply = '(no answer to the report: something went wrong)'
-  try {
-    const r = await forkThread($, reportPrompt(anchor, thread, answer.trim()))
-    observe(`thread ${key} report answer: ${r.isAnswered ? `${r.usage.output_tokens} out` : r.reason}`)
-    reply = r.isAnswered ? r.text : `(${noAnswer(r.reason)})`
-  } finally {
-    if ((await read($, lastText)) === own.reply && !isCancelled(key, asked)) await changeThread($, key, t => withAnswer(t, reply, true))
-  }
-  if ((await read($, lastText)) === own.reply && !isCancelled(key, asked)) await suggestTray($)
-}
-
-// A run that ended without a report: interrupted or failed. The thread says so,
-// and has nothing to answer: there is no report.
-async function onAgentEnded($: EngineInterface, id: string, line: string) {
-  const own = ownAgents.get(id)
-  if (!own || (await read($, lastText)) !== own.reply) return
-  if ((await read($, threads))[own.key]?.agent?.id !== id) return
-  agentsNow.delete(id)
-  await changeThread($, own.key, t => ({ ...t, agent: { id, state: 'stopped' as AgentState } }))
-  await noteAgent($, own.key, line, false)
-}
-
-// What the thread sends its agent: Claude Code hands it over at the agent's next
-// tool call, or resumes it if it finished.
-async function sendToAgent($: EngineInterface, id: string, text: string) {
-  try {
-    const sent = await $.session.send({ to: { agentId: id }, text })
-    observe(`agent ${id} sent: ${JSON.stringify(sent)}`)
-    if (!sent.isDelivered) $.ui.toast(`couldn't reach the agent: ${sent.reason}`)
-  } catch (err) {
-    observe(`agent ${id} send failed: ${String(err)}`)
-    $.ui.toast("couldn't reach the agent")
-  }
-}
-
-// What the person typed in one of Synaptik's agents' views joins its thread, so
-// the thread's agent knows what was settled there.
-async function onTypedToAgent($: EngineInterface, id: string, text: string) {
-  const own = ownAgents.get(id)
-  if (!own || !text || (await read($, lastText)) !== own.reply) return
-  if ((await read($, threads))[own.key]?.agent?.id !== id) return
-  observe(`agent ${id}: the person wrote to it in its view`)
-  await changeThread($, own.key, t => ({ ...t, messages: [...t.messages, { role: 'direct', text }] }))
-}
-
-// A turn of one of Synaptik's agents started again: resumed by a send, or by the
-// person in its view.
-async function onAgentStart($: EngineInterface, id: string) {
-  const own = ownAgents.get(id)
-  if (!own || (await read($, lastText)) !== own.reply) return
-  const t = (await read($, threads))[own.key]
-  if (t?.agent?.id !== id || t.agent.state === 'working') return
-  // A new run: timed from now, with nothing of the last one's.
-  runSince.set(id, Date.now())
-  agentsNow.delete(id)
-  await changeThread($, own.key, now => ({ ...now, agent: { id, state: 'working' as AgentState } }))
+function summaryUnder(key: string, t: Thread): { text: string; isQuote: boolean } {
+  if (summarizing.has(key) && !t.summary) return { text: WRITING_SUMMARY, isQuote: false }
+  if (!t.included) return { text: fateLabel(t), isQuote: false }
+  if (!t.summary?.trim()) return { text: '✓ included in the review · nothing to send yet', isQuote: false }
+  return { text: t.summary.trim(), isQuote: true }
 }
 
 export const register: Register = on => {
@@ -1288,22 +931,6 @@ export const register: Register = on => {
     // A resumed session (and every reload of this mod) already has a reply.
     await adoptLastReply($)
     await reclaimAgents($)
-    return next(e)
-  }).catch(($, e, next) => next(e))
-
-  // The permission mode, read from Claude Code's settings hooks of the main loop
-  // and passed on as they came (#225): nothing is blocked or changed.
-  on('classic.UserPromptSubmit', async ($, e, next) => {
-    if (!e.agent_id) readMode(e.permission_mode)
-    return next(e)
-  }).catch(($, e, next) => next(e))
-  on('classic.Stop', async ($, e, next) => {
-    if (!e.agent_id) readMode(e.permission_mode)
-    return next(e)
-  }).catch(($, e, next) => next(e))
-  // Shift+Tab: the hint line is drawn again, naming a mode or not.
-  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    hintMarked = e.props.hint.includes('shift+tab to cycle')
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -1329,8 +956,8 @@ export const register: Register = on => {
       const wanted = args === 'on'
       const was = await read($, isOn)
       await update($, isOn, () => wanted)
-      // Off, threads close too; they are kept, and on brings them back with d.
-      if (!wanted) for (const key of [...openThreads]) await $.ui.close({ id: threadPane(key) }).catch(() => undefined)
+      // Off, no summary is asked after a thread's turn; on asks the ones missed.
+      if (wanted && !was) await catchUpSummaries($)
       // Redraw at once: the reply, band and navigator read it.
       $.ui.invalidate('ui.render')
       const now = wanted ? 'on' : 'off for this session'
@@ -1347,10 +974,7 @@ export const register: Register = on => {
   // told apart by `e.agentId`: only the main loop's turn brings a new reply, so
   // only it switches marking off and on.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId) {
-      if (ownAgents.has(e.agentId)) await onAgentStart($, e.agentId).catch(err => observe(`agent start failed: ${String(err)}`))
-      return next(e)
-    }
+    if (e.agentId) return next(e)
     await letGoForTurn($)
     isSuggested = false
     shortProposed = undefined
@@ -1359,13 +983,11 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
-    // One of Synaptik's agents ended a turn: its answer goes to its thread (D51).
+    // A thread's agent ended a turn: its answer joins the thread, and its summary
+    // is asked, apart from this hook (D52).
     if (e.agentId) {
       const id = e.agentId
-      if (ownAgents.has(id)) {
-        const ended = e.reason === 'answer' ? undefined : endedLine(e.reason, e.reason === 'refusal' ? e.refusal.explanation : null)
-        await (ended ? onAgentEnded($, id, ended) : onAgentTurn($, id, e.answer, e.durationMs)).catch(err => observe(`agent ${id} report failed: ${String(err)}`))
-      }
+      if (threadAgents.has(id) && e.reason === 'answer') await onThreadTurn($, id, e.answer).catch(err => observe(`thread agent ${id} turn failed: ${String(err)}`))
       return next(e)
     }
     await adoptLastReply($)
@@ -1373,53 +995,30 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // --- Claude Code's notices about Synaptik's own agents (D51) ---------------
-  // Each time one stops after a resume, Claude Code adds a notice to the main
-  // conversation, its whole answer in it, and submits it, which would start a
-  // main turn. For these notices only, the row is reworded without the answer
-  // and the prompt dropped: what the agent did reaches the main conversation in
-  // the thread's summary, which the person sends (P1). Synaptik on or off: the
-  // agent is its own either way. Every other row and prompt passes untouched.
+  // What the person types in a thread agent's view joins the thread (D52).
+  // Every row passes on unchanged.
   on('session.append', async ($, e, next) => {
-    if (ownAgents.size === 0) return next(e)
-    // In one of them: what the person typed in its view, also kept in its thread.
-    if (e.agentId) {
-      const result = await next(e)
-      const isTyped = e.message.role === 'user' && (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge')
-      if (isTyped && ownAgents.has(e.agentId)) {
-        const text = e.message.content.map(b => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('\n')
-        void onTypedToAgent($, e.agentId, typedInView(text)).catch(err => observe(`agent ${e.agentId} typed failed: ${String(err)}`))
-      }
-      return result
+    if (!e.agentId || !threadAgents.has(e.agentId)) return next(e)
+    const result = await next(e)
+    const isTyped = e.message.role === 'user' && (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge')
+    if (isTyped) {
+      const text = e.message.content.map(b => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('\n')
+      void onTypedToThread($, e.agentId, typedInView(text)).catch(err => observe(`thread agent ${e.agentId} typed failed: ${String(err)}`))
     }
-    const content = e.message.content
-    const ids = new Set(ownAgents.keys())
-    const isOurs = (b: (typeof content)[number]) => b.type === 'text' && typeof b.text === 'string' && noticeAbout(b.text, ids) !== undefined
-    if (!content.some(isOurs)) return next(e)
-    const reworded = content.map(b => {
-      const id = b.type === 'text' && typeof b.text === 'string' ? noticeAbout(b.text, ids) : undefined
-      return id ? { ...b, text: rewordedNotice(id) } : b
-    })
-    observe('notice about an agent: reworded')
-    return next({ ...e, message: { ...e.message, content: reworded } })
+    return result
   }).catch(($, e, next) => next(e))
 
-  on('prompt.submit', async ($, e, next) => {
-    if (e.origin?.kind !== 'task-notification' || ownAgents.size === 0) return next(e)
-    const id = noticeAbout(e.text, new Set(ownAgents.keys()))
-    if (!id) return next(e)
-    observe(`notice about agent ${id}: dropped`)
-    return { drop: 'Synaptik agent notice' }
-  }).catch(($, e, next) => next(e))
-
-  // Its row in Claude Code's agent list: relabelled with its block and state.
-  // When the row hides is Claude Code's.
-  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
-    const own = ownAgents.get(e.props.id)
-    if (!own) return next(e)
-    const t = (await read($, lastText)) === own.reply ? (await read($, threads))[own.key] : undefined
-    const state = t?.agent?.id === e.props.id ? t.agent.state : undefined
-    return next({ ...e, props: { ...e.props, label: state ? `${own.label} · ${AGENT_WORDS[state]}` : own.label } })
+  // A thread agent's reports are consumed: the main conversation gets no notice
+  // and starts no turn. What it did reaches it only in the thread's summary,
+  // which the person sends (D52). Synaptik on or off: the agent is its own.
+  on('agent.report', async ($, e, next) => {
+    // Any fork Synaptik spawned is a thread's, whatever became of its thread
+    // (cleared by a new reply, lost to a reload): known by who spawned it, not
+    // by state that may be gone.
+    const isOurs = threadAgents.has(e.agentId) || (e.provider?.plugin === 'synaptik' && e.subagentType === 'fork')
+    if (!isOurs) return next(e)
+    observe(`thread agent ${e.agentId} report (${e.status}): kept from the main conversation`)
+    return { consumed: 'kept in its Synaptik thread' }
   }).catch(($, e, next) => next(e))
 
   // The row after a turn, remembered so the reply's end can be scrolled into
@@ -1467,18 +1066,52 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
-    // One of Synaptik's agents in view: its replies draw without their report,
-    // which is the thread's; the transcript keeps it whole (D51). Its other
-    // rows draw as they would anywhere.
-    const cut = viewedAgent && ownAgents.has(viewedAgent) && (await read($, isOn)) ? withoutReport(e.props.text) : undefined
-    if (cut !== undefined) {
-      const status = reportStatus(e.props.text)
-      const drawn = await next({ ...e, props: { ...e.props, text: cut } })
+    // A thread's agent in view: its replies draw as it wrote them, and the
+    // latest one has the thread's summary hung under it, labelled by its fate
+    // (D52). Its other rows draw as they would anywhere.
+    const inView = viewedAgent && (await read($, isOn)) ? await viewedThread($) : undefined
+    if (inView) {
+      const last = [...inView.thread.turns].reverse().find(t => t.role === 'agent')?.text ?? ''
+      const piece = e.props.text.trim()
+      // Its "ready" line: the block it discusses drawn above it, as the reply
+      // drew it, since the prompt row above shows the block as raw text (D52).
+      if (piece && inView.thread.ready?.endsWith(piece)) {
+        if (!last) newestRow.set(inView.id, e.requestId)
+        const anchor = await threadAnchor($, inView.key)
+        const drawn = await next(e)
+        if (!anchor) return drawn
+        const { Box, Markdown } = $.ui.resolve(e)
+        const width = Math.max(1, (e.viewport?.columns ?? screen.columns) - 4)
+        const block = anchor.part ? rowRecord(anchor.part.source) : forPane(anchor.block, width)
+        return (
+          <Box flexDirection="column">
+            <Box flexDirection="column" marginTop={1} marginLeft={2}>
+              <Markdown text={block} dimColor />
+            </Box>
+            {drawn}
+          </Box>
+        )
+      }
+      if (!piece || !last.endsWith(piece)) return next(e)
+      newestRow.set(inView.id, e.requestId)
+      const drawn = await next(e)
       const { Box, Text } = $.ui.resolve(e)
+      const under = summaryUnder(inView.key, inView.thread)
       return (
         <Box flexDirection="column">
           {drawn}
-          <Text dimColor>{`  ⎿ reported to the thread${status ? ` · ${AGENT_WORDS[status]}` : ''}`}</Text>
+          {under.isQuote ? (
+            // The summary that goes: after a blank row, as a quote, a bar on
+            // every wrapped row (a Box takes no one-sided border).
+            <Box marginTop={1} marginLeft={2}>
+              <Text dimColor>{quoted(under.text, (e.viewport?.columns ?? screen.columns) - 4)}</Text>
+            </Box>
+          ) : (
+            // Why there's no quote, in the same place, in the switch's glyphs.
+            <Box marginTop={1} marginLeft={2}>
+              <Text dimColor>{under.text}</Text>
+            </Box>
+          )}
         </Box>
       )
     }
@@ -1701,109 +1334,6 @@ export const register: Register = on => {
     if (box.text === '') void suggestTray($)
     $.ui.invalidate('ui.render')
     return box
-  }).catch(($, e, next) => next(e))
-
-  // --- Threads: a pane per block (SPEC §8) ------------------------------------
-
-  // Esc closes a thread: its summary is written then, and the keyboard goes to
-  // the prompt, so the review lets go.
-  on('ui.close', async ($, e, next) => {
-    if (!e.id.startsWith(THREAD_PREFIX)) return next(e)
-    const key = threadKeyOf(e.id)
-    observe(`thread ${key} closed by ${e.origin.kind}`)
-    openThreads.delete(key)
-    // Synaptik's own close comes with a new reply, whose review isn't the thread's
-    // to end; its threads are gone, so there is nothing to summarise.
-    if (e.origin.kind === 'plugin') return next(e)
-    void summarize($, key).catch(err => observe(`thread ${key} summary failed: ${String(err)}`))
-    releaseReview($)
-    return next(e)
-  }).catch(($, e, next) => next(e))
-
-  // A click into a thread's pane takes the keyboard from the review as well.
-  on('ui.focus', { component: 'Pane' }, async ($, e, next) => {
-    if (!e.requestId.startsWith(THREAD_PREFIX)) return next(e)
-    releaseReview($)
-    // ↑ in an empty field moves the focus to ◼ cancel above it: with messages
-    // queued, the move is refused and they come back into the field (#245). The
-    // field moves the focus itself, so this is where ↑ is seen while the thread
-    // fits; a click on ◼ cancel lands here too, and its cancel then keeps them.
-    const key = threadKeyOf(e.requestId)
-    const t = (await read($, threads))[key]
-    const field = t ? threadFieldKey(e.requestId, t.inputSeq) : undefined
-    const isFromField = (threadFocus.get(e.requestId) ?? field) === field
-    if (t && e.origin.kind === 'person' && e.element === threadStopKey(e.requestId) && isFromField && !fieldText.get(key) && queuedOf(t).length > 0) {
-      await queueBackToField($, key)
-      return { deny: 'the queued messages are back in the field' }
-    }
-    const result = await next(e)
-    if (!result.deny) threadFocus.set(e.requestId, e.element)
-    return result
-  }).catch(($, e, next) => next(e))
-
-  // ↑/↓ move between the field and the switch, as they do while the thread fits.
-  // A thread taller than the pane would scroll on them instead and strand the
-  // keyboard; the wheel and the page keys still scroll it.
-  on('ui.scroll', { component: 'Pane' }, async ($, e, next) => {
-    if (!e.requestId.startsWith(THREAD_PREFIX) || e.origin.kind !== 'person' || e.pointer || Math.abs(e.by) !== 1) return next(e)
-    const key = threadKeyOf(e.requestId)
-    const t = (await read($, threads))[key] ?? NEW_THREAD
-    // The pane's stops, top to bottom: ◼ cancel while an answer is pending, the
-    // field, then the switch under it.
-    const field = threadFieldKey(e.requestId, t.inputSeq)
-    const stops = [
-      ...(t.pending > 0 ? [threadStopKey(e.requestId)] : []),
-      ...(t.isAgentAsked ? [threadAgentStartKey(e.requestId), threadAgentSkipKey(e.requestId)] : []),
-      field,
-      ...(hasAnswer(t) ? [threadSwitchKey(e.requestId)] : []),
-    ]
-    // Where the focus is: the field until something else took it, as the field
-    // takes it by itself (autoFocus).
-    const focused = threadFocus.get(e.requestId) ?? field
-    // ↑ in an empty field takes the queue back into it, a line each, to edit and
-    // send as one text, as Claude Code's own prompt does (#245).
-    const isInField = focused === field
-    if (e.by < 0 && isInField && !fieldText.get(key) && queuedOf(t).length > 0) {
-      await queueBackToField($, key)
-      return next({ ...e, offset: e.offset - e.by })
-    }
-    const at = Math.max(0, stops.indexOf(focused))
-    const to = stops[at + Math.sign(e.by)]
-    if (to) {
-      const moved = await $.ui.focus({ requestId: e.requestId, key: to }).catch((err: unknown) => ({ deny: String(err) }))
-      observe(`thread ${key} ${e.by > 0 ? '↓' : '↑'} → ${to}: ${JSON.stringify(moved)}`)
-    }
-    return next({ ...e, offset: e.offset - e.by })
-  }).catch(($, e, next) => next(e))
-
-  on('ui.render', { component: 'Pane' }, async ($, e, next) => {
-    if (e.surface !== 'terminal' || !e.requestId.startsWith(THREAD_PREFIX)) return next(e)
-    const key = threadKeyOf(e.requestId)
-    const anchor = await threadAnchor($, key)
-    if (anchor === undefined) return next(e)
-    const { Box, Text, Button, Input, Markdown } = $.ui.resolve(e)
-    const thread = (await read($, threads))[key] ?? NEW_THREAD
-    return ThreadView(
-      { Box, Text, Button, Input, Markdown },
-      {
-        id: e.requestId,
-        anchor: anchor.part?.source ?? anchor.block,
-        isPart: anchor.part !== undefined,
-        columns: e.props.bodyColumns,
-        isSummarizing: summarizing.has(key),
-        thinking: thread.pending > 0 ? thinkingLine(Date.now(), pendingSince.get(key)) : undefined,
-        agentWorking: thread.agent?.state === 'working' ? agentLine(Date.now(), agentsNow.get(thread.agent.id)) : undefined,
-        thread,
-      },
-      {
-        send: text => sendInThread($, key, text).catch(err => observe(`thread ${key} send failed: ${String(err)}`)),
-        toggleInclude: () => toggleInclude($, key).catch(err => observe(`thread ${key} include failed: ${String(err)}`)),
-        cancel: () => cancelAnswers($, key).catch(err => observe(`thread ${key} cancel failed: ${String(err)}`)),
-        input: text => void fieldText.set(key, text),
-        agentStart: () => answerAgentAsk($, key, true).catch(err => observe(`thread ${key} agent failed: ${String(err)}`)),
-        agentSkip: () => answerAgentAsk($, key, false).catch(err => observe(`thread ${key} agent skip failed: ${String(err)}`)),
-      },
-    )
   }).catch(($, e, next) => next(e))
 
   // --- The pane: classic's block viewer, ↑↓ via scroll, ←→ via the focus ring --
@@ -2034,20 +1564,40 @@ export const register: Register = on => {
   // band's, not Synaptik's.
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    // Which transcript is on screen, for drawing an agent's replies (D51).
+    // Which transcript is on screen, for drawing a thread's agent view (D52).
     if (e.props.view.agentId !== viewedAgent) {
       viewedAgent = e.props.view.agentId
       $.ui.invalidate('ui.render')
     }
-    if (!(await read($, isOn)) || e.props.hasSurvey || e.props.isWorking) return next(e)
-    if (e.surface !== 'terminal') return next(e)
-    // An agent's transcript in view (opened from the tasks list): the reply
-    // Synaptik holds isn't on screen, and the prompt box talks to that agent.
-    // So the band steps aside, and a review running ends.
+    if (!(await read($, isOn)) || e.props.hasSurvey || e.surface !== 'terminal') return next(e)
+    // An agent's transcript in view: the reply Synaptik holds isn't on screen,
+    // and the prompt box talks to that agent, so a review running ends. A
+    // thread's agent gets the thread's controls: back to the reply, and the
+    // include switch once it has answered (#270).
     if (e.props.view.agentId) {
       if (holder) releaseReview($)
-      return next(e)
+      const inView = await viewedThread($)
+      const anchor = inView ? await threadAnchor($, inView.key) : undefined
+      if (!inView || !anchor) return next(e)
+      const { Box, Text, Button } = $.ui.resolve(e)
+      const key = inView.key
+      return ThreadBandView(
+        { Box, Text, Button },
+        {
+          beneath: await next(e),
+          columns: e.props.bodyColumns,
+          label: agentLabel(anchor, key),
+          hasSwitch: hasAnswer(inView.thread),
+          included: inView.thread.included,
+          note: summarizing.has(key) ? 'writing…' : undefined,
+        },
+        {
+          back: () => $.ui.view({}).then(r => observe(`thread ${key} back: ${JSON.stringify(r)}`), (err: unknown) => observe(`thread ${key} back failed: ${String(err)}`)),
+          toggle: () => toggleInclude($, key).catch(err => observe(`thread ${key} include failed: ${String(err)}`)),
+        },
+      )
     }
+    if (e.props.isWorking) return next(e)
     const target = await read($, lastText)
     if (!target) return next(e)
 
@@ -2058,7 +1608,11 @@ export const register: Register = on => {
     const isShown = await read($, isPaneShown)
     const reviewing = isNavigatorFocused
     const key = ENTRY_CHORD
-    const counted = glyphCounts(await read($, marks), Object.keys(summaries(await read($, threads))).length)
+    const allThreads = await read($, threads)
+    const selectedKey = held.review.line === undefined ? String(sel) : lineKey(sel, held.review.line)
+    const offerKey = !isFullscreen ? undefined : offered !== undefined && hasThread(allThreads, offered) ? offered : allThreads[selectedKey]?.agentId ? selectedKey : undefined
+    bandOffer = offerKey
+    const counted = glyphCounts(await read($, marks), Object.keys(summaries(allThreads)).length)
     const staged = summarizing.size > 0 ? [counted, `${THREAD_GLYPH} summarising…`].filter(Boolean).join(' · ') : counted
     const compiled = await compile($)
     const box = await $.prompt.read()
@@ -2130,8 +1684,15 @@ export const register: Register = on => {
         isNavigatorShown: isShown || reviewing || isFullscreen,
         ...(hint ? { actionElement: hint } : {}),
         entryKey: key,
+        // The selected block's thread, or line's or row's, or the one a discuss
+        // from the reply just started: the band offers it (D52). Only the
+        // latter takes the keyboard.
+        ...(offerKey !== undefined ? { offer: offerLabel(Object.values(allThreads).filter(t => t.agentId).length), isOfferFocused: offerKey === offered } : {}),
       },
       () => openPane($),
+      // Returned, not voided: the view counts as answering the person's press
+      // only while the press's handler is still running.
+      () => openOffered($).catch(err => observe(`thread offer failed: ${String(err)}`)),
     )
     if (!isFullscreen) return band
     // Fullscreen's keyboard path (D41): the actions and j / k as the band's own

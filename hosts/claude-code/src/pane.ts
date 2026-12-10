@@ -1,4 +1,5 @@
-// What a thread pane draws as Markdown, laid out for the pane's width. Claude
+// A block drawn as Markdown, laid out for a given width: today the block at the
+// top of a thread's agent view (D52), first written for the thread pane. Claude
 // Code's `Markdown` lays a table out by the terminal's width, so in a pane
 // narrower than the terminal a grid comes out too wide and wraps (#233). A table
 // whose grid doesn't fit the pane is drawn as records instead; one that fits is
