@@ -191,11 +191,16 @@ happened, no transcript. Its lines nest under the block's quote, after the ❝:
 
 ```
 ❝ "Use Redis for the session cache"
+    Context: Discussed whether Redis is worth it here; snapshots are enough for sessions.
+    Decisions: Keep Redis, not memcached: memcached loses sessions on restart.
     Actions:
     - Add a 5-minute TTL to each entry.
     - Drop the memcached fallback.
-    Decisions: Keep Redis; durability isn't needed.
 ```
+
+A fenced block in a summary, exact text the person agreed on, keeps its lines
+as written: no trimming, blank lines kept. Every other line is trimmed, and
+blank ones dropped.
 
 A block sends one line: its mark or its included thread, never both (D2).
 
@@ -206,6 +211,18 @@ quoted first for context:
 "const routes = [ { path: '/api/v1/users'," (code block)
     ❝ line 4: "{ path: '/api/v1/resource/004', method: 'GET' },"
         Actions: Drop this route; nothing calls it.
+```
+
+A thread on an earlier reply (D52, #194) comes **first**, before everything on
+the reply under review: it has no place in this reply's order, and it is
+older. Its lead says where it came from, with a few words of the block or line:
+
+```
+❝ On your earlier reply ("Use Redis for the session..."), block 2:
+    Context: Block 2 proposed Redis with no expiry; sessions were found to pile up.
+    Actions: Add a 5-minute TTL to each entry.
+❝ On your earlier reply ("const b = 2"), block 4 line 2:
+    Actions: Rename b to retries.
 ```
 
 Accepting a parent while rejecting a child is normal refinement — the nesting

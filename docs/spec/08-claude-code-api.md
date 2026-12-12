@@ -81,6 +81,8 @@ to block user-installed mods.
 | `agent.report` | `{ consumed }` keeps an agent's report from its parent: no notice, no turn, no dropped prompt (2.1.337, #272) |
 | A press's handler and `$.ui.view` | the view counts as answering the press only while the press's handler runs: a handler that returns its promise keeps it; one that voids it, and returns at once, gets `not person-initiated` (2.1.340, #272) |
 | An ended agent | leaves `$.agent.list()`, yet `$.ui.view` still opens it until Claude Code drops it (`no agent under that id`); after a resume the old ones are listed in `/tasks` as "cannot be opened" (2.1.340, #272) |
+| A dead agent, from the reply | `$.ui.view` from a press in the reply answers `not person-initiated` before it checks the agent; a stopped agent that `/tasks` shows as "cannot be opened" still has a readable transcript (`$.session.messages({ agentId })`). So nothing from the reply tells it from an ended one; only the view, asked on a band press, does (2.1.340, #194) |
+| A click on a band Button | focuses it (`ui.focus`) before it presses it: a redraw in between that moves the Button loses the press, as a click on `▸ back to discussion` did until the focus left the band as drawn (2.1.340, #194) |
 | A fork's view | opens on its newest rows the first time; reopened, it shows the main conversation's history above them. `$.ui.scroll({ to: { requestId } })` from the press brings a row back into view (2.1.340, #272) |
 | `Progress` outside a pane | under a reply it draws its label and "running" as plain text, with no spinner (2.1.340, #269) |
 | `prompt.submit` in an agent's view | not raised for a prompt typed there: only the main prompt box's prompts are (2.1.340, #272). Nothing can be added to what the person sends an agent |
