@@ -5,7 +5,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { FoundElement } from 'claude-code/testing'
 
-import { AGENT_ID, agentReply, agents, band, goneAgents, completeAnswer, completes, ENGINE_DRAWING, fullscreen, spawned, start, suggested, synaptik, userRow, views, viewDeny } from './engine'
+import { AGENT_ID, agentReply, agents, band, goneAgents, completeAnswer, completes, ENGINE_DRAWING, fullscreen, spawned, start, suggested, synaptik, turn, userRow, views, viewDeny } from './engine'
 
 const F = 'review'
 const CACHE = 1
@@ -81,7 +81,7 @@ test("discuss from the reply starts the block's own fork agent, and the band off
   expect(spawned[0]!.description).toMatch(/^❝ block 2 · /)
   expect(spawned[0]!.prompt).toContain('Cache sessions in Redis')
   expect(spawned[0]!.prompt).not.toContain('<summary>')
-  expect(await bandHas($, '▸ open its thread')).toBe(true)
+  expect(await bandHas($, '▸ back to discussion')).toBe(true)
 })
 
 test("the band's offer, pressed, opens the agent's view", async ($, on) => {
@@ -97,13 +97,13 @@ test("the selected block's thread is offered on the band without a discuss; anot
   // without taking the ring (the entry key starts the review).
   const ui = await band($)
   const offer = (await ui.findAll({ type: 'Button' })).find((b: FoundElement) => String(b.key) === 'open-thread')
-  expect(offer?.props.label).toBe('▸ open its thread')
+  expect(offer?.props.label).toBe('▸ back to discussion')
   expect(offer?.props.autoFocus).toBeUndefined()
   await ui.unmount()
   // Another block selected: nothing to offer.
   await review($)
   await clickAndPress(await fullscreen($, F), CACHE + 1, [])
-  expect(await bandHas($, '▸ open its thread')).toBe(false)
+  expect(await bandHas($, '▸ back to discussion')).toBe(false)
 })
 
 test("discuss pressed on the band opens the agent's view at once", async ($, on) => {
@@ -140,6 +140,22 @@ test('an agent Claude Code dropped is replaced, its prompt carrying the thread s
   expect(views.at(-1)).toEqual({ agentId: 'agent-2' })
   expect(spawned[1]!.prompt).toContain('The thread so far, with an earlier agent that is gone')
   expect(spawned[1]!.prompt).toContain('Person: why Redis?\n\nYou: Because it persists.')
+})
+
+test('from the reply a dead agent is offered as it is; the offer, pressed, replaces it', async ($, on) => {
+  await discussFromReply($, on)
+  await talk($)
+  agents.length = 0
+  goneAgents.add(AGENT_ID)
+  await review($)
+  viewDeny.reason = 'not person-initiated'
+  await clickAndPress(await fullscreen($, F), CACHE, ['d'])
+  viewDeny.reason = undefined
+  expect(spawned).toHaveLength(1)
+  await pressOnBand($, 'open-thread')
+  expect(spawned).toHaveLength(2)
+  expect(views.at(-1)).toEqual({ agentId: 'agent-2' })
+  expect(spawned[1]!.prompt).toContain('Person: why Redis?')
 })
 
 test("its ready line isn't the thread's; after the person's message and its answer, the summary is asked after its own conversation", async ($, on) => {
@@ -269,4 +285,33 @@ test('a line of a code block gets its own thread, about that line', async ($, on
   expect(spawned).toHaveLength(1)
   expect(spawned[0]!.description).toMatch(/^❝ block 2 line 2 · /)
   expect(spawned[0]!.prompt).toContain('The thread is about line 2: "step onto this line, and the next."')
+})
+
+test('#194: a new reply keeps the thread, switched off; talked to again, it is sent first, led by where it came from', async ($, on) => {
+  const rows = await start($, on, F)
+  await fullscreen($, F)
+  await review($)
+  viewDeny.reason = 'not person-initiated'
+  await clickAndPress(await fullscreen($, F), CACHE, ['d'])
+  viewDeny.reason = undefined
+  await talk($)
+  expect(suggested()).toContain('Actions: Add a 5-minute TTL.')
+  await turn($, rows, [
+    { role: 'user', text: 'go on', toolUses: [] },
+    { role: 'assistant', text: 'Done. Next, the rate limiter.', toolUses: [] },
+  ])
+  // In its view all is as before, switched off by the new reply.
+  expect(await bandHas($, '○ include in review', { agentId: AGENT_ID })).toBe(true)
+  const latest = await agentReply($, 'Because it persists.')
+  expect(await latest.find({ type: 'Text', text: '○ not included in the review' })).toBeDefined()
+  await latest.unmount()
+  // The new reply's block 2 is another block: no offer of the old thread.
+  expect(await bandHas($, /back to discussion/)).toBe(false)
+  // Talked to again: the summary asks for a Context line, and the verdict switches it on.
+  await typed($, 'and for admins?')
+  await agentTurn($, '30 minutes for admins.')
+  await tick()
+  expect(completes.at(-1)!.prompt).toContain('one of your earlier replies')
+  expect(suggested()).toMatch(/^❝ On your earlier reply \("1\. Cache sessions in Redis.*"\), block 2:\n {4}Actions: Add a 5-minute TTL\./)
+  expect(spawned).toHaveLength(1)
 })

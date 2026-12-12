@@ -184,8 +184,10 @@ export function engine(on: On, rows: Row[]) {
   event('agent.report', (e: { text: string }) => ({ text: e.text }))
   call('ui.view', (e: { agentId?: string }) => {
     views.push({ ...(e.agentId ? { agentId: e.agentId } : {}) })
+    // Who pressed is checked before the agent (2.1.340, #194).
+    if (viewDeny.reason) return { deny: viewDeny.reason }
     if (e.agentId && goneAgents.has(e.agentId)) return { deny: 'no agent under that id' }
-    return viewDeny.reason ? { deny: viewDeny.reason } : {}
+    return {}
   })
   on('model.complete' as never, (async (_$: unknown, e: { from?: { agentId?: string }; prompt: string }) => {
     completes.push({ ...(e.from ? { from: e.from } : {}), prompt: e.prompt })
