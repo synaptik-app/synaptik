@@ -26,18 +26,25 @@ import {
   agentLabel,
   anchorOf,
   clearedThreads,
+  earlierSummaries,
   fateLabel,
   firstPrompt,
   hasAnswer,
   hasThread,
+  includedCount,
+  keptForNewReply,
   markFirst,
   needsSummary,
-  NEW_THREAD,
+  newThread,
+  nextThreadId,
   offerLabel,
   parseSummary,
   quoted,
   summaries,
   summaryRequest,
+  threadIdByAgent,
+  threadIdOf,
+  threadsByKey,
   typedInView,
   withSummary,
   withTurn,
@@ -198,6 +205,10 @@ function bandFocus($: EngineInterface, plugin: string | undefined, element: stri
   const key = isOurs ? baseKey(element ?? '') : ''
   observe(`band focus → ${isOurs ? key || '(off)' : `${plugin} ${element ?? ''}`} by ${by}`)
   if (key === NEXT_BLOCK || key === PREVIOUS_BLOCK || key === STEP_INTO || key === END_REVIEW) return 'synaptik: not a stop'
+  // A click on the thread offer focuses it before it presses it: the band is
+  // left as drawn, or the review's rows would go and the offer move from under
+  // the pointer. Its press, or the next move, lets the review go.
+  if (key === 'open-thread') return undefined
   const verb = VERBS.findIndex(v => v.key === key)
   if (verb >= 0 || key.startsWith(BAND_COMMENT_PREFIX)) {
     const isEntering = !holder
@@ -305,9 +316,9 @@ async function adoptLastReply($: EngineInterface) {
     const count = segment(text).filter(s => s.isBlock).length
     await update($, selected, () => Math.max(0, count - 1))
     await writeTray($, () => EMPTY)
-    // A new reply discards the review's threads (D24, #194); their agents stay
-    // Claude Code's, their reports kept out of the main conversation.
-    await writeThreads($, () => ({}))
+    // A new reply keeps the threads, as threads on an earlier reply, switched
+    // off; the new reply's blocks have none yet (D24, #194).
+    await writeThreads($, all => keptForNewReply(all))
     offered = undefined
     await update($, isCommenting, () => false)
     held = { review: { ...START, selected: Math.max(0, count - 1), epoch: held.review.epoch + 1 }, acked: held.acked }
@@ -395,7 +406,7 @@ async function writeTray($: EngineInterface, change: (tray: Tray) => Tray) {
   await update($, comments, () => ({ ...changed.comments }))
   // A part just marked takes its thread out of the review: the last thing the
   // person did on it wins (#238). The thread is kept, and d reopens it.
-  const all = await read($, threads)
+  const all = threadsByKey(await read($, threads))
   for (const key of newlyMarked(before.marks, changed.marks)) {
     if (all[key]?.included) await changeThread($, key, t => ({ ...t, included: false, isIncludeSet: true }))
   }
@@ -472,7 +483,8 @@ async function letGoForTurn($: EngineInterface) {
 async function compile($: EngineInterface): Promise<string> {
   const blocks = segment(await read($, lastText)).filter(s => s.isBlock)
   const tray = await readTray($)
-  return compileTray(blocks, tray.marks, tray.comments, summaries(await read($, threads)))
+  const all = await read($, threads)
+  return compileTray(blocks, tray.marks, tray.comments, summaries(all), earlierSummaries(all))
 }
 
 // Brings the selected block into view, as far as the transcript allows.
@@ -529,14 +541,12 @@ async function applyAction($: EngineInterface, a: Action) {
     await writeTray($, tray => finishTrayComment(draftComment(tray, index, text), index))
   } else if (a.kind === 'unmark') {
     const { index } = a
-    const all = await read($, threads)
+    const all = threadsByKey(await read($, threads))
     const cleared = clearedThreads(all, (await read($, marks))[index] !== undefined, index)
     const hasOwnThread = cleared.includes(String(index))
     await writeTray($, tray => (typeof index === 'number' ? clearBlock(tray, index, hasOwnThread) : clearMark(tray, index)))
     // The threads stay, out of the review (SPEC §5: clearing never destroys).
-    if (cleared.length > 0) {
-      await writeThreads($, now => ({ ...now, ...Object.fromEntries(cleared.map(key => [key, { ...now[key]!, included: false, isIncludeSet: true }])) }))
-    }
+    for (const key of cleared) await changeThread($, key, t => ({ ...t, included: false, isIncludeSet: true }))
   } else {
     const { index } = a
     await writeTray($, tray => dropComment(tray, index))
@@ -630,18 +640,17 @@ async function bandComment($: EngineInterface, text: string, isDone: boolean) {
 // --- Threads (SPEC §8, D52): each a fork agent of its own, talked to in its
 // view. Its summary and verdict are asked apart from it, after each of its turns.
 
-// Synaptik's thread agents, by id: the thread each holds, and the reply it was
-// started on. Kept past a new reply, which discards the thread from the review
-// but not the agent: its reports stay out of the main conversation all the same.
-const threadAgents = new Map<string, { key: string; reply: string }>()
+// Synaptik's thread agents, by id; the thread each holds is found in the state
+// by its agent (#194).
+const threadAgents = new Set<string>()
 // The agents the person has written to: an agent's first turn, before that, is
 // its "ready" line, not part of the thread.
 const spoken = new Set<string>()
 // Threads whose agent is being started, so a second discuss meanwhile starts no
 // second one.
 const startingThreads = new Set<string>()
-// Threads whose summary is being asked, which the band names (`writing…`), and
-// how many asks each has had, so only the latest one lands.
+// Threads whose summary is being asked, by thread id, which the band names
+// (`writing…`), and how many asks each has had, so only the latest one lands.
 const summarizing = new Set<string>()
 const summaryAsks = new Map<string, number>()
 // A summary request that takes longer than this is cut (D52).
@@ -692,39 +701,54 @@ async function writeThreads($: EngineInterface, change: (all: Record<string, Thr
   await update($, threads, change)
 }
 
-async function changeThread($: EngineInterface, key: string, change: (t: Thread) => Thread) {
-  const isMarked = (await read($, marks))[key] !== undefined
-  await writeThreads($, all => ({ ...all, [key]: markFirst(change(all[key] ?? NEW_THREAD), isMarked) }))
+// A thread changed, by its id. On the reply under review, a mark on its part
+// still wins (#238).
+async function changeThreadById($: EngineInterface, id: string, change: (t: Thread) => Thread) {
+  const marked = await read($, marks)
+  await writeThreads($, all => {
+    const t = all[id]
+    if (!t) return all
+    const changed = change(t)
+    return { ...all, [id]: changed.isEarlier ? changed : markFirst(changed, marked[changed.key] !== undefined) }
+  })
   $.ui.invalidate('ui.render')
 }
 
-// The thread whose agent is on screen, if it is one of Synaptik's and belongs to
-// the reply under review.
-async function viewedThread($: EngineInterface): Promise<{ key: string; id: string; thread: Thread } | undefined> {
-  const own = viewedAgent ? threadAgents.get(viewedAgent) : undefined
-  if (!own || !viewedAgent || (await read($, lastText)) !== own.reply) return undefined
-  const thread = (await read($, threads))[own.key]
-  return thread?.agentId === viewedAgent ? { key: own.key, id: viewedAgent, thread } : undefined
+// The thread on a key of the reply under review, changed.
+async function changeThread($: EngineInterface, key: string, change: (t: Thread) => Thread) {
+  const id = threadIdOf(await read($, threads), key)
+  if (id) await changeThreadById($, id, change)
+}
+
+// The thread whose agent is on screen, if it is one of Synaptik's, on the reply
+// under review or an earlier one.
+async function viewedThread($: EngineInterface): Promise<{ threadId: string; agentId: string; thread: Thread } | undefined> {
+  if (!viewedAgent || !threadAgents.has(viewedAgent)) return undefined
+  const all = await read($, threads)
+  const threadId = threadIdByAgent(all, viewedAgent)
+  return threadId ? { threadId, agentId: viewedAgent, thread: all[threadId]! } : undefined
 }
 
 // The block's thread agent: its own while Claude Code still lists it, else a new
 // one, started with the thread so far when it replaces one that was dropped.
 async function threadAgentFor($: EngineInterface, key: string, isReplacing = false): Promise<string | undefined> {
-  const anchor = await threadAnchor($, key)
-  if (anchor === undefined) return undefined
-  const reply = await read($, lastText)
-  const t = (await read($, threads))[key] ?? NEW_THREAD
+  const all = await read($, threads)
+  const threadId = threadIdOf(all, key)
+  const known = threadId ? all[threadId] : undefined
   // A known agent is kept: an ended one isn't in `$.agent.list()`, yet its view
   // still opens. Only the view's own refusal says it was dropped (viewThread).
-  if (t.agentId && !isReplacing) {
-    threadAgents.set(t.agentId, { key, reply })
-    return t.agentId
+  if (known?.agentId && !isReplacing) {
+    threadAgents.add(known.agentId)
+    return known.agentId
   }
+  const anchor = known?.anchor ?? (await threadAnchor($, key))
+  if (anchor === undefined) return undefined
+  const t = known ?? newThread(key, anchor)
   if (startingThreads.has(key)) return undefined
   startingThreads.add(key)
   try {
     const label = agentLabel(anchor, key)
-    const spawned = await $.agent.spawn({ prompt: firstPrompt(anchor, t), description: label, subagentType: 'fork' })
+    const spawned = await $.agent.spawn({ prompt: firstPrompt(t), description: label, subagentType: 'fork' })
     observe(`thread ${key} agent: ${JSON.stringify(spawned)}${isReplacing ? ` (replacing ${t.agentId}, dropped)` : ''}`)
     if (spawned.deny) {
       $.ui.toast(`couldn't start the thread: ${spawned.deny}`)
@@ -741,8 +765,12 @@ async function threadAgentFor($: EngineInterface, key: string, isReplacing = fal
       $.ui.toast("couldn't start the thread: Claude Code didn't report it")
       return undefined
     }
-    threadAgents.set(id, { key, reply })
-    await changeThread($, key, now => ({ ...now, agentId: id }))
+    threadAgents.add(id)
+    if (threadId) await changeThreadById($, threadId, now => ({ ...now, agentId: id }))
+    else {
+      await writeThreads($, now => ({ ...now, [nextThreadId(now)]: { ...t, agentId: id } }))
+      $.ui.invalidate('ui.render')
+    }
     return id
   } catch (err) {
     observe(`thread ${key} agent failed: ${String(err)}`)
@@ -801,117 +829,122 @@ async function openThread($: EngineInterface, index: number | string, isPersonsP
   const id = await threadAgentFor($, key)
   if (!id) return
   if (isPersonsPress && (await viewThread($, key, id))) return
+  // From the reply nothing tells a dead agent (the view is refused for the
+  // press first, and a stopped one's transcript still reads): the band's offer,
+  // pressed, finds out and replaces it (D52).
   offered = key
   $.ui.invalidate('ui.render')
 }
 
-// The band's `▸ open its thread`, pressed.
+// The band's `▸ back to discussion`, pressed.
 async function openOffered($: EngineInterface) {
   const key = bandOffer
   observe(`thread offer pressed: ${key ?? '(none)'}`)
   if (key === undefined) return
-  const known = (await read($, threads))[key]?.agentId
+  const known = threadsByKey(await read($, threads))[key]?.agentId
   const id = known ?? (await threadAgentFor($, key))
   if (id) await viewThread($, key, id)
 }
 
 // The person wrote to a thread's agent in its view: their message joins the
-// thread.
-async function onTypedToThread($: EngineInterface, id: string, text: string) {
-  const own = threadAgents.get(id)
-  if (!own || !text) return
-  spoken.add(id)
-  if ((await read($, lastText)) !== own.reply || (await read($, threads))[own.key]?.agentId !== id) return
-  await changeThread($, own.key, t => withTurn(t, 'person', text))
+// thread, on whichever reply it is.
+async function onTypedToThread($: EngineInterface, agentId: string, text: string) {
+  if (!threadAgents.has(agentId) || !text) return
+  spoken.add(agentId)
+  const id = threadIdByAgent(await read($, threads), agentId)
+  if (id) await changeThreadById($, id, t => withTurn(t, 'person', text))
 }
 
 // One of a thread agent's turns ended with an answer: it joins the thread, and
 // its summary and verdict are asked. Its first turn, its "ready" line, before
 // the person wrote, isn't the thread's.
-async function onThreadTurn($: EngineInterface, id: string, answer: string) {
-  const own = threadAgents.get(id)
-  if (!own) return
-  if (!spoken.has(id)) {
-    observe(`thread ${own.key}: its agent is ready`)
+async function onThreadTurn($: EngineInterface, agentId: string, answer: string) {
+  if (!threadAgents.has(agentId)) return
+  const all = await read($, threads)
+  const id = threadIdByAgent(all, agentId)
+  if (!id) return
+  if (!spoken.has(agentId)) {
+    observe(`thread ${all[id]!.key}: its agent is ready`)
     // Kept with the thread, so its view draws the block above it after a mod reload.
-    if ((await read($, lastText)) === own.reply && (await read($, threads))[own.key]?.agentId === id) {
-      await changeThread($, own.key, t => ({ ...t, ready: answer.trim() }))
-    }
+    await changeThreadById($, id, t => ({ ...t, ready: answer.trim() }))
     return
   }
-  if ((await read($, lastText)) !== own.reply || (await read($, threads))[own.key]?.agentId !== id) return
-  await changeThread($, own.key, t => withTurn(t, 'agent', answer))
-  if (await read($, isOn)) void askSummary($, own.key)
+  await changeThreadById($, id, t => withTurn(t, 'agent', answer))
+  if (await read($, isOn)) void askSummary($, id)
 }
 
 // The summary and verdict, asked after the agent's own conversation in one
 // request from its cache, with no tool and nothing in its view (D52). It runs
 // apart from the hook that heard the turn end, and is cut after a while; one
 // that fails leaves the last summary as it was.
-async function askSummary($: EngineInterface, key: string) {
-  const t = (await read($, threads))[key]
-  const anchor = await threadAnchor($, key)
-  const id = t?.agentId
-  if (!t || !id || anchor === undefined || !hasAnswer(t)) return
-  const ask = (summaryAsks.get(key) ?? 0) + 1
-  summaryAsks.set(key, ask)
-  const at = t.turns.length
-  const reply = await read($, lastText)
-  summarizing.add(key)
+async function askSummary($: EngineInterface, id: string) {
+  const t = (await read($, threads))[id]
+  const agentId = t?.agentId
+  if (!t || !agentId || !hasAnswer(t)) return
+  const key = t.key
+  const ask = (summaryAsks.get(id) ?? 0) + 1
+  summaryAsks.set(id, ask)
+  const at = t.answers
+  summarizing.add(id)
   $.ui.invalidate('ui.render')
   const controller = typeof AbortController === 'undefined' ? undefined : new AbortController()
   if (controller) void $.clock.sleep(SUMMARY_GIVES_UP_MS).then(() => controller.abort(), () => undefined)
   try {
-    const r = await $.model.complete({ from: { agentId: id }, prompt: summaryRequest(anchor, t) }, controller ? { signal: controller.signal } : undefined)
+    const r = await $.model.complete({ from: { agentId }, prompt: summaryRequest(t) }, controller ? { signal: controller.signal } : undefined)
     if (!r.isAnswered) return observe(`thread ${key} summary: ${r.reason}`)
     const parsed = parseSummary(r.text)
     observe(`thread ${key} summary: ${r.usage.cache_read_input_tokens} cached, ${r.usage.cache_creation_input_tokens} written, ${r.usage.output_tokens} out · verdict ${parsed.verdict ?? 'none'} · switch ${t.isIncludeSet ? 'set by the person' : 'the verdict\'s'}`)
-    if (summaryAsks.get(key) !== ask || (await read($, lastText)) !== reply) return
-    await changeThread($, key, now => withSummary(now, parsed, at))
+    if (summaryAsks.get(id) !== ask) return
+    const now = (await read($, threads))[id]
+    if (!now || now.agentId !== agentId) return
+    // A new reply came meanwhile and switched it off: the summary lands, the
+    // switch stays off (#194).
+    const isMovedOn = now.isEarlier === true && t.isEarlier !== true
+    await changeThreadById($, id, held => withSummary(held, isMovedOn ? { summary: parsed.summary } : parsed, at))
     await suggestTray($)
   } catch (err) {
     observe(`thread ${key} summary failed: ${String(err)}`)
   } finally {
-    if (summaryAsks.get(key) === ask) summarizing.delete(key)
+    if (summaryAsks.get(id) === ask) summarizing.delete(id)
     $.ui.invalidate('ui.render')
   }
 }
 
-async function toggleInclude($: EngineInterface, key: string) {
+async function toggleInclude($: EngineInterface, id: string) {
   // No switch is drawn before the first answer; a press that raced it does nothing.
-  const t = (await read($, threads))[key] ?? NEW_THREAD
-  if (!hasAnswer(t)) return
+  const t = (await read($, threads))[id]
+  if (!t || !hasAnswer(t)) return
   // Switched on, the thread is what the review sends for this part: its mark
-  // goes, a comment's text kept for c, as Backspace keeps it (#238).
-  if (!t.included) await writeTray($, tray => clearMark(tray, key))
-  await changeThread($, key, now => ({ ...now, included: !now.included, isIncludeSet: true }))
+  // goes, a comment's text kept for c, as Backspace keeps it (#238). A thread on
+  // an earlier reply has no part marked.
+  if (!t.included && !t.isEarlier) await writeTray($, tray => clearMark(tray, t.key))
+  await changeThreadById($, id, now => ({ ...now, included: !now.included, isIncludeSet: true }))
   await suggestTray($)
   // Switched on, it has to send something: a summary is asked at once.
-  const after = (await read($, threads))[key]
-  if (after && needsSummary(after)) await askSummary($, key)
+  const after = (await read($, threads))[id]
+  if (after && needsSummary(after)) await askSummary($, id)
 }
 
 // After a mod reload: the threads' agents are Synaptik's again.
 async function reclaimAgents($: EngineInterface) {
-  const reply = await read($, lastText)
-  for (const [key, t] of Object.entries(await read($, threads))) {
+  for (const t of Object.values(await read($, threads))) {
     if (!t.agentId) continue
-    threadAgents.set(t.agentId, { key, reply })
-    if (t.turns.some(turn => turn.role === 'person')) spoken.add(t.agentId)
+    threadAgents.add(t.agentId)
+    if (t.answers > 0 || t.turns?.some(turn => turn.role === 'person')) spoken.add(t.agentId)
   }
 }
 
 // Synaptik back on: the summaries of the turns it missed.
 async function catchUpSummaries($: EngineInterface) {
-  for (const [key, t] of Object.entries(await read($, threads))) if (hasAnswer(t) && t.turns.length > t.summarizedAt) void askSummary($, key)
+  for (const [id, t] of Object.entries(await read($, threads))) if (hasAnswer(t) && t.answers > t.summarizedAt) void askSummary($, id)
 }
 
 // What hangs under the latest reply in a thread's view (D52): the summary that
 // goes with the review, set off as a quote; or a line saying why there's none.
 const WRITING_SUMMARY = 'Writing the summary…'
 
-function summaryUnder(key: string, t: Thread): { text: string; isQuote: boolean } {
-  if (summarizing.has(key) && !t.summary) return { text: WRITING_SUMMARY, isQuote: false }
+function summaryUnder(id: string, t: Thread): { text: string; isQuote: boolean } {
+  if (summarizing.has(id) && !t.summary) return { text: WRITING_SUMMARY, isQuote: false }
   if (!t.included) return { text: fateLabel(t), isQuote: false }
   if (!t.summary?.trim()) return { text: '✓ included in the review · nothing to send yet', isQuote: false }
   return { text: t.summary.trim(), isQuote: true }
@@ -1071,15 +1104,14 @@ export const register: Register = on => {
     // (D52). Its other rows draw as they would anywhere.
     const inView = viewedAgent && (await read($, isOn)) ? await viewedThread($) : undefined
     if (inView) {
-      const last = [...inView.thread.turns].reverse().find(t => t.role === 'agent')?.text ?? ''
+      const last = inView.thread.latest ?? ''
       const piece = e.props.text.trim()
       // Its "ready" line: the block it discusses drawn above it, as the reply
       // drew it, since the prompt row above shows the block as raw text (D52).
       if (piece && inView.thread.ready?.endsWith(piece)) {
-        if (!last) newestRow.set(inView.id, e.requestId)
-        const anchor = await threadAnchor($, inView.key)
+        if (!last) newestRow.set(inView.agentId, e.requestId)
+        const anchor = inView.thread.anchor
         const drawn = await next(e)
-        if (!anchor) return drawn
         const { Box, Markdown } = $.ui.resolve(e)
         const width = Math.max(1, (e.viewport?.columns ?? screen.columns) - 4)
         const block = anchor.part ? rowRecord(anchor.part.source) : forPane(anchor.block, width)
@@ -1093,10 +1125,10 @@ export const register: Register = on => {
         )
       }
       if (!piece || !last.endsWith(piece)) return next(e)
-      newestRow.set(inView.id, e.requestId)
+      newestRow.set(inView.agentId, e.requestId)
       const drawn = await next(e)
       const { Box, Text } = $.ui.resolve(e)
-      const under = summaryUnder(inView.key, inView.thread)
+      const under = summaryUnder(inView.threadId, inView.thread)
       return (
         <Box flexDirection="column">
           {drawn}
@@ -1131,7 +1163,7 @@ export const register: Register = on => {
     const offset = segment(target.slice(0, target.indexOf(text.trim()))).filter(s => s.isBlock).length
     const sel = await read($, selected)
     const marked = await read($, marks)
-    const threadsNow = await read($, threads)
+    const threadsNow = threadsByKey(await read($, threads))
     const commented = (await read($, comments)) as Record<number, string>
     const isTyping = await read($, isCommenting)
     const cursor = isNavigatorFocused ? await read($, focusedVerb) : ''
@@ -1577,23 +1609,23 @@ export const register: Register = on => {
     if (e.props.view.agentId) {
       if (holder) releaseReview($)
       const inView = await viewedThread($)
-      const anchor = inView ? await threadAnchor($, inView.key) : undefined
-      if (!inView || !anchor) return next(e)
+      if (!inView) return next(e)
       const { Box, Text, Button } = $.ui.resolve(e)
-      const key = inView.key
+      const { threadId, thread } = inView
+      const key = thread.key
       return ThreadBandView(
         { Box, Text, Button },
         {
           beneath: await next(e),
           columns: e.props.bodyColumns,
-          label: agentLabel(anchor, key),
-          hasSwitch: hasAnswer(inView.thread),
-          included: inView.thread.included,
-          note: summarizing.has(key) ? 'writing…' : undefined,
+          label: agentLabel(thread.anchor, key),
+          hasSwitch: hasAnswer(thread),
+          included: thread.included,
+          note: summarizing.has(threadId) ? 'writing…' : undefined,
         },
         {
           back: () => $.ui.view({}).then(r => observe(`thread ${key} back: ${JSON.stringify(r)}`), (err: unknown) => observe(`thread ${key} back failed: ${String(err)}`)),
-          toggle: () => toggleInclude($, key).catch(err => observe(`thread ${key} include failed: ${String(err)}`)),
+          toggle: () => toggleInclude($, threadId).catch(err => observe(`thread ${key} include failed: ${String(err)}`)),
         },
       )
     }
@@ -1608,11 +1640,13 @@ export const register: Register = on => {
     const isShown = await read($, isPaneShown)
     const reviewing = isNavigatorFocused
     const key = ENTRY_CHORD
-    const allThreads = await read($, threads)
+    const everyThread = await read($, threads)
+    const allThreads = threadsByKey(everyThread)
     const selectedKey = held.review.line === undefined ? String(sel) : lineKey(sel, held.review.line)
     const offerKey = !isFullscreen ? undefined : offered !== undefined && hasThread(allThreads, offered) ? offered : allThreads[selectedKey]?.agentId ? selectedKey : undefined
     bandOffer = offerKey
-    const counted = glyphCounts(await read($, marks), Object.keys(summaries(allThreads)).length)
+    // Threads on earlier replies count with the others (#194).
+    const counted = glyphCounts(await read($, marks), includedCount(everyThread))
     const staged = summarizing.size > 0 ? [counted, `${THREAD_GLYPH} summarising…`].filter(Boolean).join(' · ') : counted
     const compiled = await compile($)
     const box = await $.prompt.read()
