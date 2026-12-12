@@ -109,6 +109,8 @@ export const agents: { id: string; description: string; status: string; taskStat
 // first turn ended first. Reset by `engine`.
 // `deny`: Claude Code refusing the spawn, with its reason.
 export const spawnedAgent = { taskStatus: 'running', deny: undefined as string | undefined }
+// Set, a spawn answers only once it resolves: a reply can land meanwhile.
+export const spawnHold = { until: undefined as Promise<void> | undefined }
 export const agentRows: Row[] = []
 export const AGENT_ID = 'agent-1'
 // The label of every agent row, and the text of every reply row, Claude Code
@@ -150,6 +152,7 @@ export function engine(on: On, rows: Row[]) {
   agentRows.length = 0
   spawnedAgent.taskStatus = 'running'
   spawnedAgent.deny = undefined
+  spawnHold.until = undefined
   agentLabels.length = 0
   drawnTexts.length = 0
   views.length = 0
@@ -169,8 +172,9 @@ export function engine(on: On, rows: Row[]) {
     return e.last ? rows.slice(-e.last) : rows
   })
   // Raised in the Agent tool's own spelling (`subagent_type`).
-  event('agent.spawn', (e: { prompt: string; description?: string; subagent_type?: string }) => {
+  event('agent.spawn', async (e: { prompt: string; description?: string; subagent_type?: string }) => {
     spawned.push({ prompt: e.prompt, description: e.description, subagentType: e.subagent_type })
+    if (spawnHold.until) await spawnHold.until
     if (spawnedAgent.deny) return { deny: spawnedAgent.deny }
     // The kit keeps core's agentId from a hook's answer: the agent is found in
     // the list by its description, as when core gives none.

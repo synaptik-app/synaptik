@@ -746,6 +746,7 @@ async function threadAgentFor($: EngineInterface, key: string, isReplacing = fal
   const t = known ?? newThread(key, anchor)
   if (startingThreads.has(key)) return undefined
   startingThreads.add(key)
+  const generation = replyGeneration
   try {
     const label = agentLabel(anchor, key)
     const spawned = await $.agent.spawn({ prompt: firstPrompt(t), description: label, subagentType: 'fork' })
@@ -768,8 +769,16 @@ async function threadAgentFor($: EngineInterface, key: string, isReplacing = fal
     threadAgents.add(id)
     if (threadId) await changeThreadById($, threadId, now => ({ ...now, agentId: id }))
     else {
-      await writeThreads($, now => ({ ...now, [nextThreadId(now)]: { ...t, agentId: id } }))
+      // A new reply landed while the agent started: the thread is on an earlier
+      // reply, as the reply would have left it, and nothing is offered on this one.
+      const isMovedOn = replyGeneration !== generation
+      const started = { ...t, agentId: id }
+      await writeThreads($, now => ({ ...now, [nextThreadId(now)]: isMovedOn ? keptForNewReply({ started }).started! : started }))
       $.ui.invalidate('ui.render')
+      if (isMovedOn) {
+        observe(`thread ${key}: a new reply came while its agent started; kept on the earlier reply`)
+        return undefined
+      }
     }
     return id
   } catch (err) {

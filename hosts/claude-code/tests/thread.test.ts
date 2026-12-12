@@ -5,7 +5,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { FoundElement } from 'claude-code/testing'
 
-import { AGENT_ID, agentReply, agents, band, goneAgents, completeAnswer, completes, ENGINE_DRAWING, fullscreen, spawned, start, suggested, synaptik, turn, userRow, views, viewDeny } from './engine'
+import { AGENT_ID, agentReply, agents, band, goneAgents, completeAnswer, completes, ENGINE_DRAWING, fullscreen, spawned, spawnHold, start, suggested, synaptik, turn, userRow, views, viewDeny } from './engine'
 
 const F = 'review'
 const CACHE = 1
@@ -314,4 +314,27 @@ test('#194: a new reply keeps the thread, switched off; talked to again, it is s
   expect(completes.at(-1)!.prompt).toContain('one of your earlier replies')
   expect(suggested()).toMatch(/^❝ On your earlier reply \("1\. Cache sessions in Redis.*"\), block 2:\n {4}Actions: Add a 5-minute TTL\./)
   expect(spawned).toHaveLength(1)
+})
+
+test('#194: a thread whose agent starts while a new reply lands is kept on the earlier reply', async ($, on) => {
+  const rows = await start($, on, F)
+  await fullscreen($, F)
+  await review($)
+  let release = () => {}
+  spawnHold.until = new Promise<void>(resolve => (release = resolve))
+  viewDeny.reason = 'not person-initiated'
+  const pressing = clickAndPress(await fullscreen($, F), CACHE, ['d'])
+  await tick()
+  viewDeny.reason = undefined
+  await turn($, rows, [
+    { role: 'user', text: 'go on', toolUses: [] },
+    { role: 'assistant', text: 'Done. Next, the rate limiter.', toolUses: [] },
+  ])
+  release()
+  await pressing
+  await tick()
+  // Not offered on the new reply, whose block 2 is another block.
+  expect(await bandHas($, /back to discussion/)).toBe(false)
+  // Its agent is still Synaptik's: its view has the thread's band.
+  expect(await bandHas($, '◂ back', { agentId: AGENT_ID })).toBe(true)
 })
