@@ -3,7 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { segment } from './blocks'
-import { compile, oneLine, preview } from './compile'
+import { compile, oneLine, preview, summaryLines } from './compile'
 
 const NESTING = `1. Top level, numbered
    - Second level, bullet
@@ -160,4 +160,18 @@ test('oneLine: the first line, and how many more', async () => {
   expect(oneLine('just one')).toBe('just one')
   expect(oneLine('first\nsecond')).toBe('first (+1 line)')
   expect(oneLine('  first\nsecond\nthird \n')).toBe('first (+2 lines)')
+})
+
+test('#194: threads on earlier replies come first, each under its lead', () => {
+  const earlier = [{ lead: 'On your earlier reply ("Use Redis"), block 2', summary: 'Context: It had no TTL.\nActions: Add one.' }]
+  expect(compile(CODE, { 1: 'accept' }, {}, {}, earlier)).toBe(
+    ['❝ On your earlier reply ("Use Redis"), block 2:', '    Context: It had no TTL.', '    Actions: Add one.', '✓ "const a = 1 const b =..."'].join('\n'),
+  )
+  expect(compile(CODE, {}, {}, {}, earlier)).toBe(['❝ On your earlier reply ("Use Redis"), block 2:', '    Context: It had no TTL.', '    Actions: Add one.'].join('\n'))
+})
+
+test('a summary keeps a fenced block as written; other lines are trimmed, blank ones dropped', () => {
+  const summary = 'Context: I asked for the config.\n\nActions: Use this:\n```yaml\nttl:\n  admin: 30m\n\n  guest: 5m\n```\n  Decisions: Keep Redis.  '
+  expect(summaryLines(summary)).toEqual(['Context: I asked for the config.', 'Actions: Use this:', '```yaml', 'ttl:', '  admin: 30m', '', '  guest: 5m', '```', 'Decisions: Keep Redis.'])
+  expect(compile(CODE, {}, {}, { 1: summary })).toContain(['    ```yaml', '    ttl:', '      admin: 30m', '', '      guest: 5m', '    ```'].join('\n'))
 })

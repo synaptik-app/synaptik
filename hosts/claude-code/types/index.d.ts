@@ -3,15 +3,21 @@
 export type Mark = 'accept' | 'reject' | 'comment'
 
 // A thread (src/threads.ts keeps the same shape; this contract may import nothing).
-// Held in a fork agent of its own (D52).
+// Held in a fork agent of its own (D52), kept by an id of Synaptik's own, its
+// anchor with it, so it outlives its reply (#194).
 export type Thread = {
+  key: string
+  anchor: { block: string; part?: { source: string; text: string; reference: string } }
   agentId?: string
-  turns: { role: 'person' | 'agent'; text: string }[]
+  isEarlier?: boolean
+  turns?: { role: 'person' | 'agent'; text: string }[]
+  ready?: string
+  latest?: string
+  answers: number
   included: boolean
   isIncludeSet: boolean
   summary?: string
   summarizedAt: number
-  ready?: string
 }
 
 declare module 'claude-code' {
@@ -29,7 +35,7 @@ declare module 'claude-code' {
       isPaneShown: boolean
       commentSeed: string
       commentSeq: number
-      // By block index (src/threads.ts).
+      // By thread id (src/threads.ts): on the reply under review and earlier ones.
       threads: Record<string, Thread>
     }
   }

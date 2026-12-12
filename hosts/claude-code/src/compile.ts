@@ -47,17 +47,34 @@ function trimmedQuote(text: string): string {
   return cut + '...'
 }
 
+// A thread's summary as lines: trimmed, blank ones dropped, except inside a
+// fenced block, exact text the person agreed on, kept as written.
+export function summaryLines(summary: string): string[] {
+  let isFenced = false
+  const out: string[] = []
+  for (const raw of summary.split('\n')) {
+    const line = raw.trimEnd()
+    const isFence = /^\s*(```|~~~)/.test(line)
+    if (isFenced || isFence) out.push(isFence ? line.trim() : line)
+    else if (line.trim()) out.push(line.trim())
+    if (isFence) isFenced = !isFenced
+  }
+  return out
+}
+
 // One line per staged block, in document order, nested under its parent. An unmarked
 // block whose descendant is staged is sent too, as a plain quote with no glyph,
 // so a marked child arrives under the parent it belongs to. Marked code lines nest
 // under their block the same way. A comment with no text is never sent. An
 // included thread's summary (src/threads.ts) nests under its block's or line's
-// quote, after the ❝, or under its mark when it has one.
+// quote, after the ❝, or under its mark when it has one. Threads on earlier
+// replies come first, each under its lead (#194).
 export function compile(
   blocks: readonly Block[],
   marks: Readonly<Record<string, Mark>>,
   comments: Readonly<Record<string, string>>,
   summaries: Readonly<Record<string, string>> = {},
+  earlier: readonly { lead: string; summary: string }[] = [],
 ): string {
   const isMarked = (i: number | string) => {
     const mark = marks[i]
@@ -90,17 +107,21 @@ export function compile(
   // A block or line as staged: its mark, then its thread's summary under it, led
   // by the ❝ and the rest lined up after it; with no mark, the ❝ leads the quote.
   const staged = (key: number | string, indent: string, reference: string) => {
-    const summary = summaries[key]?.split('\n').map(line => line.trim()).filter(Boolean) ?? []
+    const summary = summaries[key] === undefined ? [] : summaryLines(summaries[key]!)
     if (isMarked(key)) {
       const pad = ' '.repeat(cells(`${THREAD_GLYPH} `))
-      const thread = summary.map((line, n) => `${indent}    ${n === 0 ? `${THREAD_GLYPH} ` : pad}${line}`)
+      const thread = summary.map((line, n) => (line ? `${indent}    ${n === 0 ? `${THREAD_GLYPH} ` : pad}${line}` : ''))
       return [...entry(`${indent}${GLYPH[marks[key]!]} ${reference}`, key), ...thread]
     }
-    if (summary.length > 0) return [`${indent}${THREAD_GLYPH} ${reference}`, ...summary.map(line => `${indent}    ${line}`)]
+    if (summary.length > 0) return [`${indent}${THREAD_GLYPH} ${reference}`, ...summary.map(line => (line ? `${indent}    ${line}` : ''))]
     return []
   }
 
-  return blocks
+  const fromEarlier = earlier.flatMap(({ lead, summary }) => [
+    `${THREAD_GLYPH} ${lead}:`,
+    ...summaryLines(summary).map(line => (line ? `    ${line}` : '')),
+  ])
+  const fromReply = blocks
     .flatMap((block, i) => {
       const indent = '    '.repeat(block.depth)
       const lines = stagedLines(i)
@@ -113,7 +134,7 @@ export function compile(
       if (!context.has(i)) return []
       return [`${indent}"${quote(block.text)}"${parts?.kind === 'code' ? ' (code block)' : ''}`, ...nested]
     })
-    .join('\n')
+  return [...fromEarlier, ...fromReply].join('\n')
 }
 
 // The compiled prompt in a few lines, and how many more there are: what the
