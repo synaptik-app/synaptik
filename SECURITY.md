@@ -19,13 +19,30 @@ sandboxed**. What Synaptik does with them:
   the compiled prompt;
 - proposes text in the prompt box, as a suggestion. It never submits anything:
   you take the suggestion and send it yourself;
-- when you discuss a block, asks Claude your question, and later for the
-  thread's summary, through Claude Code (`$.model.fork`). It goes over this
-  session's transcript to the same model and account as your session, and
-  uses its tokens. The answer stays in the thread until you send it.
+- when you discuss a block, starts a thread's agent (`$.agent.spawn`, a fork
+  of the main conversation). It is told the block, or the line or row, and how
+  a thread works. You talk to it in its own view, with Claude Code's prompt
+  box. Like any agent in Claude Code, it has the session's tools and works
+  under your permission mode: its permission prompts are Claude Code's own.
+  Synaptik checks whether it is still there (`$.agent.list`);
+- after each of that agent's turns, asks for the thread's summary
+  (`$.model.complete`), from the agent's conversation, to the same model and
+  account as your session, using its tokens. The answer is added to no
+  conversation: it shows under the agent's reply, and reaches the main
+  conversation only in a review you send;
+- keeps the thread's agent out of the main conversation: its reports are
+  consumed (`agent.report`), so the main agent gets no notice of it and starts
+  no turn. This is the one place Synaptik changes what reaches the main agent,
+  and it only holds back, never adds;
+- reads what you type in the agent's view (`session.append`), to keep the
+  thread; every row passes unchanged;
+- when you take a shortened suggestion, puts the full review in the prompt box
+  (`$.prompt.fill`).
 
-Apart from those requests it sends nothing anywhere. It runs no commands and
-registers no tool hooks: it never gates, changes or runs a tool call. `claude
+Apart from those requests it sends nothing anywhere. Synaptik itself reads and
+writes no files, runs no commands and registers no tool hooks: it never gates,
+changes or runs a tool call. A thread's agent can use tools, as any agent can,
+under your permissions. `claude
 plugin validate ./hosts/claude-code` lists every event it handles and every API
 call it makes, without running it.
 
