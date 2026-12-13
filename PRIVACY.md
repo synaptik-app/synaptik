@@ -10,21 +10,30 @@ receive no data from it.
 
 ## What it sends
 
-Only one thing goes anywhere. When you discuss a block, Synaptik asks Claude
-your question, and later asks for the thread's summary, through Claude Code
-(`$.model.fork`). That request carries the session's transcript and goes to the
-same model and account as your session. [Anthropic's privacy
-policy](https://www.anthropic.com/legal/privacy) covers it, as it covers the
-rest of your session.
+Everything Synaptik sends goes through Claude Code, to the same model and
+account as your session, and only when you discuss a block:
 
-Your review reaches the agent only when you send it yourself, as an ordinary
-prompt.
+- **A thread's agent:** discussing a block starts an agent, a fork of the main
+  conversation. It is told the block, or the line or row, and you then talk to
+  it in its own view. Like any agent in Claude Code, it works under your
+  session's permission mode.
+- **A thread's summary:** after each of the agent's turns, Synaptik asks for a
+  summary of the thread, from the agent's conversation. It is added to no
+  conversation.
+
+[Anthropic's privacy policy](https://www.anthropic.com/legal/privacy) covers
+these requests, as it covers the rest of your session.
+
+The main agent hears nothing of a thread but its summary, and your review
+reaches it only when you send it yourself, as an ordinary prompt.
 
 ## What it keeps
 
-Your marks, comments and threads stay in Claude Code's memory for the session.
-Synaptik never saves them to a file, and nothing is written into the
-conversation. Other mods running in the same session can read them, as they
+Your marks, comments and threads stay in Claude Code's memory for the session,
+threads on earlier replies too. Reloading the mod keeps them; resuming the
+session starts without them. Synaptik never saves them to a file, and nothing
+is written into the conversation. A thread's agent is an ordinary agent of the
+session, kept as Claude Code keeps any. Other mods running in the same session can read them, as they
 can read any mod's session values.
 
 ## Contact

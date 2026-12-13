@@ -165,10 +165,13 @@ it.
 
 A Claude Code mod runs with your own permissions and is not sandboxed. Synaptik
 reads the session's transcript and the prompt box, and proposes your review in
-the prompt box — it never submits. When you discuss a block, it asks the same
-model and account as your session, using its tokens. Apart from those questions,
-it sends nothing anywhere. It reads and writes no files, runs no commands and
-registers no tool hooks.
+the prompt box — it never submits. When you discuss a block, it starts a fork
+agent for the thread, which works under your permission mode like any agent, and
+asks the same model and account for the thread's summary after each of its
+turns, using your session's tokens. The agent's reports are kept out of the main
+conversation, which hears of a thread only through the summary you send. Apart
+from those, Synaptik sends nothing anywhere. It reads and writes no files, runs
+no commands and registers no tool hooks itself.
 
 More in [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and the
 [hooks it registers](docs/spec/08-claude-code-api.md#hooks-and-calls-in-use).
