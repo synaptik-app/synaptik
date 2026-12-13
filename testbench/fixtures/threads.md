@@ -15,7 +15,7 @@ export function retry(fn: () => Promise<void>, times = 3) {
 | Redis | low | snapshots |
 | Postgres | medium | full |
 
-A Markdown blockquote is drawn as an indented, quoted passage, and Synaptik treats the whole quote as one block.
+> A Markdown blockquote is drawn as an indented, quoted passage, and Synaptik treats the whole quote as one block.
 
 Next, I'll add the rate limiter to the login endpoint and run `npm test` once it's in.
 
@@ -26,7 +26,7 @@ Each step says what to **do**, then what to **expect**. Mark each expectation: �
 **Opening a thread**
 
 1. **Do:** click the band's "click here to review the reply", then click the Redis paragraph, press `d`
-   - **Expect:** no pane opens; the band's last lines offer `▸ open its thread`
+   - **Expect:** no pane opens; the band's last lines offer `▸ back to discussion`
    - **Expect:** Claude Code's agent list has a new agent, `❝ block 1 · For the session store, use…`
 2. **Do:** press `ctrl+x tab`, then `⏎`
    - **Expect:** the view switches to the agent's: its first row is the Redis paragraph, dim, after `❝`, and the agent's reply is one short line saying it's ready
@@ -46,7 +46,7 @@ Each step says what to **do**, then what to **expect**. Mark each expectation: �
 6. **Do:** click the hint, click the code block, press `ctrl+x tab`, then `d`
    - **Expect:** straight into a new agent's view, for the code block: `❝ block 2 · …` in the agent list
 7. **Do:** press `◂ back`, click the hint, click the Redis paragraph, press `d`
-   - **Expect:** no new agent in the list; the band offers `▸ open its thread · 2 threads`
+   - **Expect:** no new agent in the list; the band offers `▸ back to discussion · 2 threads`
 8. **Do:** press `ctrl+x tab`, then `⏎`
    - **Expect:** the same Redis agent, with the earlier conversation in it
 
@@ -71,11 +71,24 @@ Each step says what to **do**, then what to **expect**. Mark each expectation: �
 13. **Do:** `/synaptik on`
     - **Expect:** a summary covering `and for guests?` appears under the answer
 
+**After a new reply**
+
+14. **Do:** with the Redis thread switched on, press `◂ back`, type `say hi` in the prompt box and send it
+    - **Expect:** the main chat answers; the new reply's blocks have no ❝, and the band offers no thread
+15. **Do:** open the Redis thread from `/tasks`
+    - **Expect:** its view as before: the Redis paragraph above the ready line, and under the latest answer `○ not included in the review`: the new reply switched it off
+    - **Expect:** the band reads `[ ◂ back ] [ ○ include in review ]`
+16. **Do:** ask `and 30 minutes for admins?`, and wait for the answer
+    - **Expect:** the summary under it starts with `Context:`, saying what the Redis paragraph proposed; the switch turns itself on if it holds a change
+17. **Do:** press `◂ back`, start a review, and look at the suggestion
+    - **Expect:** first, `❝ On your earlier reply ("For the session store, use..."), block 1:` with the summary under it
+    - **Expect:** the band's count includes it
+
 **After a resume**
 
-14. **Do:** quit, resume this session (`claude -r`, with the same `--plugin-dir`), and before any prompt in the main chat, open a thread on any block and ask something
+18. **Do:** quit, resume this session (`claude -r`, with the same `--plugin-dir`), and before any prompt in the main chat, open a thread on any block and ask something
     - **Expect:** its agent starts and answers: threads work before the main chat's first turn
-15. **Do:** open the Redis thread again
-    - **Expect:** the same thread, its switch as you left it; if Claude Code dropped the old agent, a new one carries the conversation so far
+19. **Do:** select the Redis paragraph
+    - **Expect:** no `▸ back to discussion`: threads don't outlive a resume (#276)
 
 When you're done: go back to the reply, click the first **Expect:**, mark every expectation, press `q`, `Tab`, then `⏎`. The test session answers with a table of your results.

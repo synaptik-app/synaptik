@@ -265,6 +265,10 @@ entirely, and is what makes render-time segmentation safe (D5).
   text, so the reply runs from the person's last prompt across every follow-up.
   A reply that only grows, blocks added after the unchanged ones, keeps its
   review: an event the person didn't cause never loses their marks.
+- **Threads outlive it** (D52, #194). Marks are found again by splitting the
+  reply on screen, so they go with it; a thread carries its own anchor and has
+  its own agent, so a new reply leaves it as a thread on an earlier reply,
+  switched off.
 
 #### Marks are discarded with a warning
 
@@ -309,6 +313,8 @@ reply,** not a confirm dialog.
   its review (#213, from #162's spike).
 - **2026-11-21** — Claude Code's notices about Synaptik's own agents are dropped
   in `prompt.submit` (D51); before, the mod intercepted no prompt at all.
+- **2026-12-11** — threads outlive the reply they were opened on; marks still
+  don't (#194).
 
 ---
 
