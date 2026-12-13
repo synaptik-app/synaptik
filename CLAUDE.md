@@ -121,7 +121,8 @@ hosts/claude-code/.claude-plugin/types/claude-code/index.d.ts
 ```
 
 Synaptik supports and tests one Claude Code version, **2.1.340**, pinned in CI (D36).
-Bumping it is a deliberate change: the CI matrix, `release.yml`, the README,
+Bumping it is a deliberate change: `plugin.json`'s `engines["claude-code"]`
+range, the CI matrix, `release.yml`, the README,
 `CLAUDE.md`, `REVIEW.md`, `docs/spec/08-claude-code-api.md`, the bug template,
 and a revision line on D36; then the ruleset's required check.
 

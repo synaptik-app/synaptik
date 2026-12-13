@@ -52,3 +52,11 @@ jobs:
           prerelease=$([[ "$VERSION" == *-* ]] && echo --prerelease || true)
           gh release create "$GITHUB_REF_NAME" "synaptik-$VERSION.zip" \
             --draft $prerelease --title "Synaptik $VERSION" --generate-notes
+
+      # The tag Claude Code looks for when the newest release's
+      # engines["claude-code"] range doesn't fit the person's version: an
+      # install or update goes back, up to five synaptik--v<version> tags (#284).
+      - name: Version tag for the marketplace
+        run: |
+          git tag "synaptik--v$VERSION" "$GITHUB_SHA"
+          git push origin "synaptik--v$VERSION"

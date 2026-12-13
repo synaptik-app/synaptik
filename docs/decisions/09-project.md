@@ -64,6 +64,12 @@ account on anyone's side.
   use: the engine's own state (the permission mode), `lasts: "transcript"`,
   `$.model.fork`'s `signal`, `ui.key`, and 2.1.339's `$.model.complete({ from })`;
   2.1.340 also fixes 2.1.339 turning some plugins off.
+- **2026-12-13** — the fallback to an earlier release is Claude Code's own:
+  `plugin.json` states `engines["claude-code"]: ">=<supported>"`, so an older
+  Claude Code turns a release it can't run off whole, and its install or update
+  picks the newest of the last five `synaptik--v<version>` tags that fits.
+  `release.yml` pushes that tag with each release. Before this, 0.5.0 loaded into
+  a 2.1.333 session and every thread summary was refused (#284).
 
 ---
 
