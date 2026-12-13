@@ -99,9 +99,11 @@ claude plugin uninstall synaptik@synaptik-app
 
 - **Mark blocks:** accept, reject or comment on each block, and send them as one
   prompt.
-- **Threads:** discuss a block on the side and follow up. Only its outcome — the
-  actions, decisions and open questions you reached — goes out with your review,
-  if you include it.
+- **Threads:** discuss a block, a code line or a table row with an agent of its
+  own, which sees the whole conversation and can check or do the work. You talk
+  to it in its own view; a summary of what you settled — context, decisions,
+  actions, open questions — goes out with your review, if you include it.
+  Threads stay after the next reply (fullscreen).
 - **Code lines and table rows:** step into a code block or table, and mark it
   line by line or row by row (fullscreen).
 
@@ -140,8 +142,10 @@ what has scrolled off.
 | First / last block | Home / End |
 | Choose an action | Tab / ⇧Tab |
 | Apply it | ⏎ |
-| Apply directly | `a` accept · `x` reject · `c` comment · `d` discuss |
+| Apply directly | `a` accept · `x` reject · `c` comment |
 | Done | Esc |
+
+Threads are fullscreen only; in classic, `d` says so.
 
 On a narrow terminal the navigator may not appear at first: Claude Code holds
 back a pane opened unasked below about 144 columns. The band then offers to open
@@ -153,8 +157,9 @@ it.
 
 - **Esc doesn't end a fullscreen review — `q` does:** Claude Code doesn't tell a
   mod about Esc.
-- **Only the last reply** can be marked, and marks last for the session — they
-  are not saved, and nothing is written into the conversation.
+- **Only the last reply** can be marked, and marks and threads last for the
+  session — a resume starts without them, and nothing is written into the
+  conversation.
 - **While reviewing, the reply's text can't be selected:** each block takes the
   mouse. Outside a review it can.
 - **A Claude Code update can break Synaptik:** it is built on the young mods
