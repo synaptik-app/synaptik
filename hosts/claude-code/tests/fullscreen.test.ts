@@ -636,11 +636,13 @@ test('Backspace on a commented block keeps the text for c, and on an unmarked bl
   expect(suggested()).toContain('✎ "2. Rate-limit the login endpoint" → hi')
 })
 
-test('from the band Backspace is not offered: the legend does not name it', async ($, on) => {
+// Backspace itself is taken by a ui.key hook, which the test kit can't raise
+// (2.1.340): the testbench checks it (#268).
+test('from the band the legend names Backspace: ⌫ unmark (#268)', async ($, on) => {
   await start($, on, F)
   await fullscreen($, F)
   await review($)
-  expect((await hintLines(await band($)))[0]).not.toContain('unmark')
+  expect((await hintLines(await band($)))[0]).toContain('⏎ apply · ⌫ unmark · q done')
 })
 
 test('ctrl+u empties the comment being typed', async ($, on) => {
