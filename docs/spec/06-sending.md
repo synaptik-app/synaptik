@@ -38,7 +38,7 @@ about the prompt box**; outside one it does:
 The action line, in **fullscreen**: outside a review, `ctrl+x tab to review the
 reply` and `click here to review the reply` in turn (`…to continue reviewing`
 once something is staged); while reviewing, `Block 3 of 12 · ↑↓ blocks · ←→
-actions · ⏎ apply · ⌫ unmark · q done` (from the band, `j/k blocks` and no `⌫`). In **classic**:
+actions · ⏎ apply · ⌫ unmark · q done` (from the band, `j/k blocks`). In **classic**:
 
 | State | Text |
 |---|---|

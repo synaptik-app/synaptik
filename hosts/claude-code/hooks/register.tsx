@@ -1329,6 +1329,17 @@ export const register: Register = on => {
     return deny ? { deny } : next(e)
   }).catch(($, e, next) => next(e))
 
+  // Backspace while the band's review holds the keyboard: the selected block's
+  // mark comes off, as after a click (#268). A hotkey is one letter or digit, so
+  // the key is taken here, before the band handles it. With a comment open in the
+  // band, it is the field's. Taken at once: a key not answered in 50 ms goes on,
+  // and the unmark writes the tray and the suggestion.
+  on('ui.key', { component: 'AbovePrompt', key: 'backspace' }, ($, e, next) => {
+    if (holder !== 'band' || held.review.editing) return next(e)
+    void steer($, { key: 'backspace' }, 'band').catch(err => observe(`band backspace failed: ${String(err)}`))
+    return {}
+  }).catch(($, e, next) => next(e))
+
   // An edit in the prompt box. A paste while a comment is open in the reply goes
   // into the comment instead: Claude Code hands every paste to the box. Any other
   // edit means the person is typing there, so the reply lets go.
@@ -1671,8 +1682,8 @@ export const register: Register = on => {
     const fullscreenAction =
       holder === 'band'
         ? lineOf
-          ? `${lineOf} · j/k ${partName.toLowerCase()}s · ←→ actions · ⏎ apply · q step out`
-          : `${blockCounter(sel, blocks.length)} · j/k blocks · ←→ actions · ⏎ apply${stepIn} · q done`
+          ? `${lineOf} · j/k ${partName.toLowerCase()}s · ←→ actions · ⏎ apply · ⌫ unmark · q step out`
+          : `${blockCounter(sel, blocks.length)} · j/k blocks · ←→ actions · ⏎ apply · ⌫ unmark${stepIn} · q done`
         : holder
           ? lineOf
             ? `${lineOf} · ↑↓ ${partName.toLowerCase()}s · ←→ actions · ⏎ apply · ⌫ unmark · q step out`

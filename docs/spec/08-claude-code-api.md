@@ -28,6 +28,7 @@ hooks (P3).
 | `ui.render` | draws the reply while it's under review or carries marks, the band above the prompt, the classic navigator pane, and a thread's agent's view (the block above its ready line, the latest reply's summary under it). It also notes which turn row is the newest, without changing it. |
 | `ui.message` | receives clicks and keys from its own elements |
 | `ui.focus`, `ui.scroll`, `ui.close` | tracks focus in the band and the navigator, moves between blocks, and notices the navigator closing. It refuses focus only on its own hidden keys. |
+| `ui.key` | takes Backspace in the band while a review started there holds it, to unmark the selected block (#268); every other key, and Backspace in the band's comment field, goes on. |
 | `prompt.edit` | colours the ✓ ✗ ✎ glyphs in the box, proposes the suggestion again when you empty it, and moves a paste into a comment you have open. Typing there ends a review. |
 | `prompt.change` | proposes the suggestion again after a clear, an undo or a recalled entry, and puts the whole review in the box when you take the shortened one |
 

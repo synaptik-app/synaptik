@@ -123,7 +123,7 @@ type Thread = {
 |---|---|
 | New mark on a marked block | **overwrites.** One slot, last write wins. |
 | Accept or reject twice | unmarks |
-| `Backspace` on a block | clears it in steps: first the block's own mark and included thread, then everything on its lines or rows; a block with nothing of its own is cleared inside at once. A comment's text is kept for `c`; a thread is set to `included: false`. **In fullscreen after a click only:** the keys are a `Client`'s there. From the band or the pane a hotkey is one letter or digit, so Backspace can't be bound (#23, #100). |
+| `Backspace` on a block | clears it in steps: first the block's own mark and included thread, then everything on its lines or rows; a block with nothing of its own is cleared inside at once. A comment's text is kept for `c`; a thread is set to `included: false`. **In fullscreen only:** after a click the keys are a `Client`'s; from the band, where a hotkey is one letter or digit, a `ui.key` hook takes Backspace (#268). Classic's pane can't bind it (#23, #100). |
 | Mark **and** included thread on one block | both are sent; the agent reconciles |
 
 **Clearing unstages, it never destroys.** A cleared thread keeps its `messages`

@@ -179,9 +179,10 @@ it has no clicks. Its pane takes Tab/⇧Tab for the actions (D32).
   transcript row only in answer to the person's own input; a key in a `Client`
   reaches the hooks as a post, which is refused (`not person-initiated`). So
   after a click ↑/↓ never scroll the reply.
-- **Backspace and `ctrl+u` work after a click only.** The band and the pane can't
-  bind Backspace, so from the band a ✎ goes only by overwriting it; there `ctrl+u`
-  empties only the current line of Claude Code's own `Input`.
+- **`ctrl+u` works after a click only.** From the band it empties only the
+  current line of Claude Code's own `Input`. Backspace unmarks from the band too:
+  a hotkey is one letter or digit, so a `ui.key` hook takes it there, unless a
+  comment is open in the band's field (#268).
 
 **Revisions**
 - **2026-10-27** — decided on a spike (`spike/client-reply`, Claude Code 2.1.308),
@@ -205,6 +206,8 @@ it has no clicks. Its pane takes Tab/⇧Tab for the actions (D32).
   mod's button still ends the review. A hotkey two mods share now presses
   neither. `q` from the band doesn't end a review while another mod has a
   button there; accepted until Esc is reported.
+- **2026-12-13** — Backspace from the band, through a `ui.key` hook (2.1.333);
+  before, only a click let it unmark (#268).
 
 ---
 

@@ -34,37 +34,39 @@ Each step says what to **do**, then what to **expect**. Mark each expectation: �
    - **Expect:** the selection moves up two blocks, then down one
 3. **Do:** press `→` twice, then `⏎`
    - **Expect:** the cursor walks the menu to "✎ comment", and `⏎` opens a comment field in the band
-4. **Do:** type `from the band`, press `⏎`, then `q`
-   - **Expect:** ✎ on the block, the comment under it
+4. **Do:** type `from the bandd`, press `Backspace`, `⏎`, then `q`
+   - **Expect:** ✎ on the block, the comment under it reading `from the band`
    - **Expect:** after `q`, the review ends and the band says "ctrl+x tab to review the reply" or "click here…"
+5. **Do:** press `ctrl+x tab`, `x`, then `Backspace`, then `q`
+   - **Expect:** ✗ on the last block, then it goes; the band's legend names "⌫ unmark"
 
 **From the band's hint, and the mouse**
 
-5. **Do:** click the band's "click here to review the reply"
+6. **Do:** click the band's "click here to review the reply"
    - **Expect:** a review starts, and the band says "Block N of M · ↑↓ blocks"
-6. **Do:** press `Home`, then `End`
+7. **Do:** press `Home`, then `End`
    - **Expect:** the first block ("Reviewing in detail…"), then the last ("When you're done…"), is selected
-7. **Do:** click, in turn: the code block, the table, "key each entry by user", the closing paragraph's second line
+8. **Do:** click, in turn: the code block, the table, "key each entry by user", the closing paragraph's second line
    - **Expect:** each click selects the block clicked
-8. **Do:** on the table, click `[ ✗ reject ]` in its menu
+9. **Do:** on the table, click `[ ✗ reject ]` in its menu
    - **Expect:** ✗ on the table
-9. **Do:** press `Backspace`
-   - **Expect:** the ✗ goes; the legend in the band names "⌫ unmark"
+10. **Do:** press `Backspace`
+    - **Expect:** the ✗ goes; the legend in the band names "⌫ unmark"
 
 **Ending, and the band**
 
-10. **Do:** press `a` on any block, then `Esc`
+11. **Do:** press `a` on any block, then `Esc`
     - **Expect:** the review goes on (a mod never sees Esc, #23); `q` ends it
-11. **Do:** click the hint ("click here to review the reply"), press `↑` and `a` three times, then `q`
+12. **Do:** click the hint ("click here to review the reply"), press `↑` and `a` three times, then `q`
     - **Expect:** the prompt box's suggestion shows 3 lines, then `… (+N lines)`, and stays that short after `q`
-12. **Do:** look at the band
+13. **Do:** look at the band
     - **Expect:** it counts the marks (e.g. `✓4 ✎1`) and says "tab, then ⏎ to send"
-13. **Do:** press `Tab`
+14. **Do:** press `Tab`
     - **Expect:** the box holds the whole review, every mark, with no `… (+N lines)` line
     - **Expect:** the band says "⏎ sends your feedback"
-14. **Do:** press `ctrl+c`
+15. **Do:** press `ctrl+c`
     - **Expect:** the box is empty, and the short suggestion is back
-15. **Do:** click the hint, click a block, then click the prompt box and type `h`
+16. **Do:** click the hint, click a block, then click the prompt box and type `h`
     - **Expect:** the review ends, the reply is plain and its text can be selected
     - **Expect:** the band says, in yellow, "⏎ sends what you typed"
 
