@@ -1,7 +1,10 @@
 {
   "name": "synaptik",
   "displayName": "Synaptik",
-  "version": "0.5.0",
+  "version": "0.5.1",
+  "engines": {
+    "claude-code": ">=2.1.340"
+  },
   "description": "Review Claude’s reply in place, block by block, and send your review as one prompt. A terminal mod for Claude Code.",
   "author": {
     "name": "Synaptik",
