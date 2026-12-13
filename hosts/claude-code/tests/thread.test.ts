@@ -324,7 +324,10 @@ test('#194: a thread whose agent starts while a new reply lands is kept on the e
   spawnHold.until = new Promise<void>(resolve => (release = resolve))
   viewDeny.reason = 'not person-initiated'
   const pressing = clickAndPress(await fullscreen($, F), CACHE, ['d'])
-  await tick()
+  // The new reply lands only once the spawn is held: earlier, it would redraw
+  // the reply under the click and the d (a fixed wait was flaky on CI).
+  for (let i = 0; i < 100 && spawned.length === 0; i++) await tick()
+  expect(spawned.length).toBe(1)
   viewDeny.reason = undefined
   await turn($, rows, [
     { role: 'user', text: 'go on', toolUses: [] },
